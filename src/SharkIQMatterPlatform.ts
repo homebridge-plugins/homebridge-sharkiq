@@ -398,7 +398,12 @@ export class SharkIQMatterPlatform extends SharkIQPlatform {
       // "Play Sound to Locate" in Home. Without a handler the button appeared
       // but did nothing at all, since nothing was ever sent (#88).
       identify: {
-        identify: async () => {
+        identify: async (request: { identifyTime: number }) => {
+          // A time of 0 stops an identify. The sound plays once and cannot be
+          // stopped, so there is nothing to do, and playing it would beep again.
+          if (request.identifyTime === 0) {
+            return
+          }
           this.log.info(`${vacuumDevice._name}: playing a sound to locate it`)
           await vacuumDevice.find_device()
             .then(commandSent)
