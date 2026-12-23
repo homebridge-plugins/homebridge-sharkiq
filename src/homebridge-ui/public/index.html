@@ -112,9 +112,9 @@
 <ul>
   <li>This plugin allows you to view and control your Shark IQ robot vacuums within HomeKit. The plugin:</li>
   <ul>
-    <li>connects to SharkNinja's cloud (which runs on the Ayla Networks platform) to discover and control your robots</li>
+    <li>connects to SharkNinja's cloud to discover and control your robots, using the older Ayla Networks service plus SharkNinja's newer service, which recent models need</li>
     <li>supports both the US and EU regions</li>
-    <li>can optionally expose robots over Matter as well as HomeKit</li>
+    <li>uses Matter automatically when Matter is turned on in Homebridge <code>v2</code>, including cleaning single rooms, and uses HomeKit (HAP) otherwise</li>
   </ul>
 </ul>
   <h5>Prerequisites</h5>
@@ -122,7 +122,7 @@
   <li>To use this plugin, you will need to already have:</li>
   <ul>
     <li><a href="https://nodejs.org" target="_blank">Node</a>: latest version of <code>v22</code>, <code>v24</code> or <code>v26</code> - any other major version is not supported.</li>
-    <li><a href="https://homebridge.io" target="_blank">Homebridge</a>: <code>v2</code> - refer to link for more information and installation instructions.</li>
+    <li><a href="https://homebridge.io" target="_blank">Homebridge</a>: <code>v1.11.4</code> or later, or <code>v2</code> (Matter needs <code>v2</code>) - refer to link for more information and installation instructions.</li>
     <li>A Shark IQ robot vacuum set up in the SharkClean app.</li>
   </ul>
 </ul>
@@ -135,9 +135,22 @@
 </ul>
   <h5>Features</h5>
 <ul>
-  <li>A switch to start and stop a clean</li>
-  <li>A fan control reflecting the robot's running state</li>
-  <li>A contact sensor that reports when the robot is docked</li>
+  <li>In HomeKit mode:</li>
+  <ul>
+    <li>A fan tile that starts and stops a clean, with its speed setting the power level (Eco, Normal or Max)</li>
+    <li>A "Paused" switch to pause and resume a clean</li>
+    <li>A "Docked" contact sensor that reports when the robot is docked</li>
+    <li>The battery level, charging state and low battery warning</li>
+    <li>Optional Error, Water Tank and Mop Plate sensors</li>
+  </ul>
+  <li>In Matter mode, your Shark appears as a robot vacuum instead:</li>
+  <ul>
+    <li>Start, pause, resume and send to the dock</li>
+    <li>Suction level: Eco, Normal or Max</li>
+    <li>Room cleaning, if your robot reports its rooms</li>
+    <li>Battery level and errors</li>
+    <li>Play a sound to find the robot</li>
+  </ul>
 </ul>
   <h5>Help/About</h5>
 <ul>

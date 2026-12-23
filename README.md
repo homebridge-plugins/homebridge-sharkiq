@@ -37,11 +37,18 @@ Homebridge plugin to integrate Shark IQ robot vacuums into HomeKit
 
 ### Features
 
-- A fan tile that starts and stops a clean, with its speed setting the power level (Eco, Normal or Max)
-- A "Paused" switch to pause and resume a clean
-- A "Docked" contact sensor that reports when the robot is docked
-- The battery level, charging state and low battery warning
-- Optional Error, Water Tank and Mop Plate sensors
+- In HomeKit mode:
+  - A fan tile that starts and stops a clean, with its speed setting the power level (Eco, Normal or Max)
+  - A "Paused" switch to pause and resume a clean
+  - A "Docked" contact sensor that reports when the robot is docked
+  - The battery level, charging state and low battery warning
+  - Optional Error, Water Tank and Mop Plate sensors
+- In Matter mode, your Shark appears as a robot vacuum instead:
+  - Start, pause, resume and send to the dock
+  - Suction level: Eco, Normal or Max
+  - Room cleaning, if your robot reports its rooms
+  - Battery level and errors
+  - Play a sound to find the robot
 
 ### Help/About
 
