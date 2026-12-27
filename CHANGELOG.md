@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file. This projec
 ### Changed
 
 - docs: describe matter mode
+- chore(deps): dependency updates
 
 ## v1.6.8 (2026-12-19)
 
