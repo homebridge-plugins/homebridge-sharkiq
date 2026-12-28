@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file. This projec
 - fix(matter): let the suction level be changed during a clean
 - fix: keep the reply to a command out of the debug log
 - fix: add newer vacuums when the account also has an older one
+- fix: keep a vacuum in home when it could not be read at startup
 
 ## v1.6.10 (2026-12-28)
 

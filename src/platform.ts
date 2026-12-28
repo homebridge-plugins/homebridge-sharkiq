@@ -24,7 +24,8 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
   public readonly accessories: PlatformAccessory[] = []
   // Device vacuums object array
   public vacuumDevices: SharkIqVacuum[] = []
-  // Whether every vacuum the newer SharkNinja API holds could be read this time
+  // Whether every vacuum each SharkNinja API holds could be read this time
+  protected aylaListComplete = false
   protected newApiListComplete = false
 
   constructor(
@@ -116,6 +117,7 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
       await ayla_api.sign_in()
       this.newApiListComplete = false
       let devices = await ayla_api.get_devices()
+      this.aylaListComplete = ayla_api.listComplete
       const skegox = await this.enableSkegox(devices, storagePath, europe)
       // Newer vacuums are dropping off the Ayla account altogether: the
       // SharkClean app still shows them because it uses the newer API, while
@@ -298,12 +300,16 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
       this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, newAccessories)
     }
 
-    // A vacuum only the newer API knows is missing from the list whenever that
-    // API cannot be read. That is no proof it was removed from the account, and
-    // removing its accessory would take its room and automations with it.
-    if (!this.newApiListComplete) {
-      unusedDeviceAccessories = unusedDeviceAccessories.filter(accessory => !accessory.context.newApiOnly)
-    }
+    // A vacuum is missing from the list whenever its API could not be read. That
+    // is no proof it was removed from the account, and removing its accessory
+    // would take its room and automations with it.
+    unusedDeviceAccessories = unusedDeviceAccessories.filter((accessory) => {
+      const listComplete = accessory.context.newApiOnly ? this.newApiListComplete : this.aylaListComplete
+      if (!listComplete) {
+        this.log.warn(`Keeping ${accessory.displayName}, as not every vacuum on the account could be read. If it does not respond, restart Homebridge to try again.`)
+      }
+      return listComplete
+    })
 
     if (unusedDeviceAccessories.length > 0) {
       unusedDeviceAccessories.forEach((unusedDeviceAccessory) => {

@@ -36,6 +36,9 @@ class AylaApi {
   log: Logger
   europe: boolean
 
+  // Whether every device on the account could be read when the list was made
+  public listComplete = false
+
   // Simple Ayla Networks API wrapper
   constructor(auth_file_path: string, app_id: string, app_secret: string, log: Logger, europe = false) {
     this._auth_file_path = auth_file_path
@@ -313,6 +316,7 @@ class AylaApi {
       const d = devices.map((device: { device: DeviceDct }) => {
         return device.device
       })
+      this.listComplete = true
       return d
     } catch {
       this.log.debug('Promise Rejected with list devices.')
@@ -322,6 +326,7 @@ class AylaApi {
 
   // Get and return array of devices
   async get_devices(update = true): Promise<SharkIqVacuum[]> {
+    this.listComplete = false
     try {
       const d = await this.list_devices()
       this.log.debug(`SharkNinja account lists ${d.length} device(s): ${
@@ -340,7 +345,12 @@ class AylaApi {
       // driven as one whatever it is.
       const vacuums: SharkIqVacuum[] = []
       for (const device of devices) {
-        await device.update([])
+        // A failed read says nothing about what the device is
+        if (await device.update([]) !== 0) {
+          this.listComplete = false
+          this.log.warn(`Could not read "${device.name}" (${device.serial_number}) from the older SharkNinja API this time.`)
+          continue
+        }
         device._update_metadata()
         if (device.get_property_value(Properties.OPERATING_MODE) === undefined) {
           this.log.info(`Ignoring "${device.name}" (${device.serial_number}) - it is on your SharkNinja account but is not a vacuum.`)

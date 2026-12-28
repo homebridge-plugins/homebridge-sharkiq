@@ -85,6 +85,55 @@ describe('aylaApi.get_devices', () => {
     expect(devices.map(device => device.serial_number)).toEqual([VACUUM.dsn])
   })
 
+  it('knows whether every device on the account could be read', async () => {
+    const api = new AylaApi('/tmp/sharkiq-test-auth.json', 'app-id', 'app-secret', log, false)
+    const second = { ...VACUUM, dsn: 'AC000W000000002', product_name: 'Second Shark' }
+    const answers: Record<string, { status: number, response: string }> = {}
+    const answer = (status: number, body: unknown) => ({
+      status,
+      response: JSON.stringify(body),
+    })
+    const setAnswers = (changes: typeof answers = {}) => Object.assign(answers, {
+      'devices.json': answer(200, [
+        { device: VACUUM },
+        { device: second },
+      ]),
+      [VACUUM.dsn]: answer(200, props(['Operating_Mode'])),
+      [second.dsn]: answer(200, props(['Operating_Mode'])),
+    }, changes)
+    vi.spyOn(api, 'makeRequest').mockImplementation(async (_method, url) => {
+      const found = answers[Object.keys(answers).find(part => url.includes(part))!]
+      return { ...found, ok: found.status === 200 }
+    })
+    vi.spyOn(api, 'auth_header').mockResolvedValue('auth')
+    vi.spyOn(api, 'refresh_auth').mockResolvedValue(false)
+    const found = async () => (await api.get_devices()).map(device => device.serial_number)
+
+    expect(api.listComplete).toBe(false)
+    setAnswers()
+    expect(await found()).toEqual([VACUUM.dsn, second.dsn])
+    expect(api.listComplete).toBe(true)
+
+    for (const failure of [
+      { status: 500, response: '' },
+      answer(500, { error: 'x' }),
+      answer(429, {}),
+      { status: 502, response: '<html>' },
+    ]) {
+      setAnswers({ [second.dsn]: failure })
+      expect(await found()).toEqual([VACUUM.dsn])
+      expect(api.listComplete).toBe(false)
+    }
+    expect(log.info).not.toHaveBeenCalledWith(expect.stringContaining('is not a vacuum'))
+
+    // The list itself could not be read, which gives an empty one
+    setAnswers({
+      'devices.json': { status: 500, response: '' },
+    })
+    expect(await found()).toEqual([])
+    expect(api.listComplete).toBe(false)
+  })
+
   it('does not filter when the caller skips the property update', async () => {
     const api = apiWithDevices([WOODFIRE, VACUUM], {})
     const devices = await api.get_devices(false)

@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The three collaborators login() reaches for. Replaced whole, so no network
 // call or token file is involved.
-const { aylaDevices, skegoxDevices, skegoxFails, skegoxValues } = vi.hoisted(() => ({
+const { aylaDevices, aylaListComplete, skegoxDevices, skegoxFails, skegoxValues } = vi.hoisted(() => ({
   aylaDevices: { current: [] as any[] },
+  aylaListComplete: { current: true },
   skegoxDevices: { current: [] as any[] },
   skegoxFails: { current: false },
   skegoxValues: { current: {} as Record<string, unknown> },
@@ -19,6 +20,9 @@ vi.mock('./sharkiq-js/ayla_api.js', () => ({
   get_ayla_api: () => ({
     sign_in: async () => {},
     get_devices: async () => aylaDevices.current,
+    get listComplete() {
+      return aylaListComplete.current
+    },
   }),
 }))
 
@@ -143,6 +147,7 @@ describe('login', () => {
       ]
       skegoxValues.current = { Operating_Mode: 2 }
       skegoxFails.current = false
+      aylaListComplete.current = true
     })
 
     it('adds the vacuum the older API does not list, and no other', async () => {
@@ -180,6 +185,12 @@ describe('login', () => {
       skegoxFails.current = true
 
       expect(await removedAfterLogin()).toEqual(['Old Shark'])
+    })
+
+    it('keeps the saved accessory of an older vacuum that could not be read', async () => {
+      aylaListComplete.current = false
+
+      expect(await removedAfterLogin()).toEqual(['New Shark'])
     })
 
     it('removes the saved accessory of a newer vacuum that left the account', async () => {
