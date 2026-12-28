@@ -136,12 +136,8 @@ export class SharkIQAccessory {
   }
 
   // Helper method to calculate vacuum docked status based on inversion setting
-  private calculateDockedStatus(docked_status: number): boolean {
-    if (!this.invertDockedStatus) {
-      return docked_status === 1
-    } else {
-      return docked_status !== 1
-    }
+  private calculateDockedStatus(): boolean {
+    return this.device.is_docked() !== this.invertDockedStatus
   }
 
   // Retrieve vacuum states interval function.
@@ -176,8 +172,7 @@ export class SharkIQAccessory {
     this.log.debug('Triggering GET Docked Status')
     await this.device.update(Properties.DOCKED_STATUS)
 
-    const docked_status = this.device.docked_status()
-    const vacuumDocked = this.calculateDockedStatus(docked_status)
+    const vacuumDocked = this.calculateDockedStatus()
 
     return vacuumDocked
   }
@@ -255,8 +250,7 @@ export class SharkIQAccessory {
         this.dockedDelay = delay
       })
 
-    const docked_status = this.device.docked_status()
-    vacuumDocked = this.calculateDockedStatus(docked_status)
+    vacuumDocked = this.calculateDockedStatus()
     const power_mode = this.device.power_mode()
     const mode = this.device.operating_mode()
     const vacuumActive = mode === OperatingModes.START || mode === OperatingModes.STOP

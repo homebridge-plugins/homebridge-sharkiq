@@ -443,12 +443,9 @@ export class SharkIQMatterPlatform extends SharkIQPlatform {
         ])
 
         const mode = vacuumDevice.operating_mode()
-        const dockedStatus = vacuumDevice.docked_status()
         const isActive = mode === OperatingModes.START || mode === OperatingModes.STOP
         const isPaused = vacuumDevice.is_paused()
-        const isDocked = invertDockedStatus
-          ? dockedStatus !== 1
-          : dockedStatus === 1
+        const isDocked = vacuumDevice.is_docked() !== invertDockedStatus
 
         let operationalState = 66 // Docked
         if (!isDocked) {

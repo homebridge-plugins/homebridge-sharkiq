@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file. This project uses [Semantic Versioning](https://semver.org/)
 
+## v1.6.11 (Pending Release)
+
+### Changed
+
+- fix: show a docked vacuum as docked when it reports true instead of 1
+
 ## v1.6.10 (2026-12-28)
 
 ### Changed

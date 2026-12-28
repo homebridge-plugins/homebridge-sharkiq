@@ -649,9 +649,10 @@ class SharkIqVacuum {
     return this.get_property_value(Properties.OPERATING_MODE)
   }
 
-  // Get current docked status
-  docked_status(): number {
-    return this.get_property_value(Properties.DOCKED_STATUS)
+  // Whether the vacuum is on its dock. Some vacuums report 1 for this and some
+  // report true, so the raw value must not be compared with a number.
+  is_docked(): boolean {
+    return readFlag(this.get_property_value(Properties.DOCKED_STATUS)) === true
   }
 
   // Get current power mode
