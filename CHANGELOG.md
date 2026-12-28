@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file. This projec
 - fix: keep the reply to a command out of the debug log
 - fix: add newer vacuums when the account also has an older one
 - fix: keep a vacuum in home when it could not be read at startup
+- fix: show no response for a vacuum that could not be read, and refuse its commands
 
 ## v1.6.10 (2026-12-28)
 

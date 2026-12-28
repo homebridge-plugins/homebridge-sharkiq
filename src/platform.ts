@@ -27,6 +27,9 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
   // Whether every vacuum each SharkNinja API holds could be read this time
   protected aylaListComplete = false
   protected newApiListComplete = false
+  // Whether the search for vacuums is over. An accessory still without its
+  // vacuum then stays without one until the next restart.
+  private searchDone = false
 
   constructor(
     public readonly log: Logger,
@@ -88,6 +91,8 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
       }).catch((error) => {
         log.error('Error with login.')
         log.error(error)
+      }).finally(() => {
+        this.searchDone = true
       })
     })
   }
@@ -214,7 +219,41 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
   configureAccessory(accessory: PlatformAccessory): void {
     this.log.info('Loading accessory from cache:', accessory.displayName)
 
+    this.guardRestoredAccessory(accessory)
     this.accessories.push(accessory)
+  }
+
+  // Handlers for a restored accessory, until SharkIQAccessory replaces them with
+  // its own. Without any, HomeKit accepts a command that nothing sends to the
+  // vacuum, and shows the last known state as if it were current.
+  private guardRestoredAccessory(accessory: PlatformAccessory): void {
+    const { HapStatusError, HAPStatus } = this.api.hap
+    const { Active, BatteryLevel, ChargingState, ContactSensorState, On, RotationSpeed, StatusLowBattery } = this.Characteristic
+    const noResponse = () => new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+    const commands = [Active, On, RotationSpeed]
+    const states = [
+      ...commands,
+      BatteryLevel,
+      ChargingState,
+      ContactSensorState,
+      StatusLowBattery,
+    ]
+    for (const service of accessory.services) {
+      for (const state of states.filter(state => service.testCharacteristic(state))) {
+        const characteristic = service.getCharacteristic(state)
+        characteristic.onGet(() => {
+          if (this.searchDone) {
+            throw noResponse()
+          }
+          return characteristic.value
+        })
+        if (commands.includes(state)) {
+          characteristic.onSet(() => {
+            throw noResponse()
+          })
+        }
+      }
+    }
   }
 
   // Stop every timer this platform started. Overridden by the Matter platform,
@@ -306,7 +345,7 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
     unusedDeviceAccessories = unusedDeviceAccessories.filter((accessory) => {
       const listComplete = accessory.context.newApiOnly ? this.newApiListComplete : this.aylaListComplete
       if (!listComplete) {
-        this.log.warn(`Keeping ${accessory.displayName}, as not every vacuum on the account could be read. If it does not respond, restart Homebridge to try again.`)
+        this.log.warn(`Keeping ${accessory.displayName}, as not every vacuum on the account could be read. It does not respond for now. Restart Homebridge to try again.`)
       }
       return listComplete
     })
