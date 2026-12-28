@@ -180,6 +180,27 @@ describe('skegoxApi', () => {
     })
   })
 
+  it('keeps the reply to a command out of the debug log', async () => {
+    const fetchMock = stubFetch()
+    const api = new SkegoxApi(log, writeAuth0File(dir))
+    await api.init()
+    const reply = { owner: 'someone@example.com', ssid: 'HomeWifi' }
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => reply,
+      text: async () => '',
+    })
+    log.debug.mockClear()
+
+    await api.setProperty('dsn123', 'Operating_Mode', 2)
+
+    const logged = JSON.stringify(log.debug.mock.calls)
+    expect(logged).toContain('Operating_Mode')
+    expect(logged).not.toContain('someone@example.com')
+    expect(logged).not.toContain('HomeWifi')
+  })
+
   it('refreshes an expired token first and stores the rotated refresh token', async () => {
     const fetchMock = stubFetch()
     const file = writeAuth0File(dir, -1000)

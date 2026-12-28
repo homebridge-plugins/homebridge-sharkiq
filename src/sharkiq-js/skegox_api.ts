@@ -216,14 +216,16 @@ export class SkegoxApi {
     if (!deviceId || !this.household_id) {
       return Promise.reject(new Error(`Vacuum ${dsn} is not mapped on the new SharkNinja API.`))
     }
-    const response = await this.request('PATCH', `/devicesEndUserController/${this.household_id}/devices/${deviceId}`, {
+    await this.request('PATCH', `/devicesEndUserController/${this.household_id}/devices/${deviceId}`, {
       shadow: {
         properties: {
           desired: { [propertyName]: value },
         },
       },
     })
-    this.log.debug(`New-API response for setting ${propertyName}: ${JSON.stringify(response)}`)
+    // Only the name: the reply can hold account and network details, and people
+    // post their debug logs in public
+    this.log.debug(`New API accepted the change to ${propertyName}.`)
   }
 
   // Read the vacuum's live state (telemetry plus reported shadow properties),
