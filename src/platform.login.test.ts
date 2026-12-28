@@ -1,10 +1,11 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The three collaborators login() reaches for. Replaced whole, so no network
 // call or token file is involved.
-const { aylaDevices, skegoxDevices, skegoxValues } = vi.hoisted(() => ({
+const { aylaDevices, skegoxDevices, skegoxFails, skegoxValues } = vi.hoisted(() => ({
   aylaDevices: { current: [] as any[] },
   skegoxDevices: { current: [] as any[] },
+  skegoxFails: { current: false },
   skegoxValues: { current: {} as Record<string, unknown> },
 }))
 
@@ -31,11 +32,18 @@ vi.mock('./sharkiq-js/skegox_api.js', () => ({
       return skegoxDevices.current
     }
 
+    get listComplete() {
+      return true
+    }
+
     available(dsn: string) {
       return skegoxDevices.current.some(d => d.dsn === String(dsn).toUpperCase())
     }
 
     async getPropertyValues() {
+      if (skegoxFails.current) {
+        throw new Error('HTTP 503')
+      }
       return skegoxValues.current
     }
   },
@@ -114,5 +122,68 @@ describe('login', () => {
 
     expect(devices).toHaveLength(1)
     expect(devices[0]._dsn).toBe('AYLA1')
+  })
+
+  describe('with one vacuum on each of the two APIs', () => {
+    const newVacuum = {
+      dsn: 'NEW1',
+      deviceId: 'SND2',
+      name: 'New Shark',
+      model: 'RV2820',
+      connected: true,
+    }
+
+    beforeEach(() => {
+      aylaDevices.current = [
+        { _dsn: 'ayla1', roomCleanOptions: {} },
+      ]
+      skegoxDevices.current = [
+        { ...newVacuum, dsn: 'AYLA1', deviceId: 'SND1' },
+        newVacuum,
+      ]
+      skegoxValues.current = { Operating_Mode: 2 }
+      skegoxFails.current = false
+    })
+
+    it('adds the vacuum the older API does not list, and no other', async () => {
+      const { platform } = makePlatform()
+
+      const devices = await platform.login()
+
+      expect(devices.map(device => device._dsn)).toEqual(['ayla1', 'NEW1'])
+      expect(devices[1].newApiOnly).toBe(true)
+    })
+
+    /** Starts with only the saved accessories, and gives back the removed ones */
+    async function removedAfterLogin(): Promise<string[]> {
+      const { platform } = makePlatform()
+      const removed: string[] = []
+      Object.assign(platform.api, {
+        registerPlatformAccessories: vi.fn(),
+        unregisterPlatformAccessories: (_plugin: string, _platform: string, accessories: any[]) =>
+          removed.push(...accessories.map(accessory => accessory.displayName)),
+      })
+      platform.accessories.push(
+        {
+          UUID: 'a',
+          displayName: 'New Shark',
+          context: { newApiOnly: true },
+        } as any,
+        { UUID: 'b', displayName: 'Old Shark', context: {} } as any,
+      )
+      await platform.login()
+      platform.discoverDevices()
+      return removed
+    }
+
+    it('keeps the saved accessory of a newer vacuum that could not be read', async () => {
+      skegoxFails.current = true
+
+      expect(await removedAfterLogin()).toEqual(['Old Shark'])
+    })
+
+    it('removes the saved accessory of a newer vacuum that left the account', async () => {
+      expect(await removedAfterLogin()).toEqual(['New Shark', 'Old Shark'])
+    })
   })
 })

@@ -180,6 +180,24 @@ describe('skegoxApi', () => {
     })
   })
 
+  it('knows whether every device on the account could be read', async () => {
+    const fetchMock = stubFetch()
+    const api = new SkegoxApi(log, writeAuth0File(dir))
+    expect(api.listComplete).toBe(false)
+    await api.init()
+    expect(api.listComplete).toBe(true)
+
+    const answer = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (url: string, options: any) => {
+      if (url.includes('/devices/SND1')) {
+        throw new Error('fetch failed')
+      }
+      return answer(url, options)
+    })
+    await api.init()
+    expect(api.listComplete).toBe(false)
+  })
+
   it('keeps the reply to a command out of the debug log', async () => {
     const fetchMock = stubFetch()
     const api = new SkegoxApi(log, writeAuth0File(dir))

@@ -24,6 +24,8 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
   public readonly accessories: PlatformAccessory[] = []
   // Device vacuums object array
   public vacuumDevices: SharkIqVacuum[] = []
+  // Whether every vacuum the newer SharkNinja API holds could be read this time
+  protected newApiListComplete = false
 
   constructor(
     public readonly log: Logger,
@@ -112,13 +114,17 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
       await login.checkLogin()
       const ayla_api = get_ayla_api(auth_file, this.log, europe)
       await ayla_api.sign_in()
+      this.newApiListComplete = false
       let devices = await ayla_api.get_devices()
       const skegox = await this.enableSkegox(devices, storagePath, europe)
       // Newer vacuums are dropping off the Ayla account altogether: the
       // SharkClean app still shows them because it uses the newer API, while
-      // the list this plugin builds accessories from comes back empty (#91).
-      if (devices.length === 0 && skegox) {
-        devices = await this.adoptNewApiVacuums(ayla_api, skegox, europe)
+      // the Ayla list lacks them (#91). An account can hold both kinds.
+      if (skegox) {
+        devices = [
+          ...devices,
+          ...await this.adoptNewApiVacuums(ayla_api, skegox, europe, devices),
+        ]
       }
       // Room cleans default to the app's plain "Clean". Matrix Clean is the
       // app's second button for a room - two passes, different mode key (#41).
@@ -143,6 +149,7 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
     try {
       const skegox = new SkegoxApi(this.log, auth0_file, europe)
       const mapped = await skegox.init()
+      this.newApiListComplete = skegox.listComplete
       if (mapped > 0) {
         devices.forEach((device) => {
           device.skegox = skegox
@@ -158,12 +165,16 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
     }
   }
 
-  // Build vacuums from the newer SharkNinja API for an account the older Ayla
-  // API lists nothing on. Everything these vacuums read and write goes to the
-  // newer API, which is where their state lives (#91).
-  adoptNewApiVacuums = async (ayla_api: AylaApi, skegox: SkegoxApi, europe: boolean): Promise<SharkIqVacuum[]> => {
+  // Build vacuums from the newer SharkNinja API that the older Ayla API does
+  // not list. Everything these vacuums read and write goes to the newer API,
+  // which is where their state lives (#91).
+  adoptNewApiVacuums = async (ayla_api: AylaApi, skegox: SkegoxApi, europe: boolean, known: SharkIqVacuum[] = []): Promise<SharkIqVacuum[]> => {
     const adopted: SharkIqVacuum[] = []
+    const knownDsns = new Set(known.map(device => String(device._dsn).trim().toUpperCase()))
     for (const entry of skegox.listDevices()) {
+      if (knownDsns.has(entry.dsn)) {
+        continue
+      }
       const vacuum = new SharkIqVacuum(ayla_api, {
         dsn: entry.dsn,
         // Ayla's device key and OEM model are unknown here, and nothing this
@@ -174,7 +185,11 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
       }, this.log, europe)
       vacuum.skegox = skegox
       vacuum.newApiOnly = true
-      await vacuum.update([])
+      if (await vacuum.update([]) !== 0) {
+        this.newApiListComplete = false
+        this.log.warn(`Could not read "${entry.name}" (${entry.dsn}) from the new SharkNinja API, so it is left out until the next restart.`)
+        continue
+      }
       vacuum._update_metadata()
       // A SharkNinja account holds every appliance the brand makes, so the
       // same test the Ayla path uses decides what is a vacuum (#85)
@@ -188,7 +203,7 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
       adopted.push(vacuum)
     }
     if (adopted.length > 0) {
-      this.log.info(`Your account lists no vacuums on the older SharkNinja API, so ${adopted.length} vacuum(s) were taken from the newer one instead.`)
+      this.log.info(`The older SharkNinja API does not list ${adopted.length} of your vacuum(s), so they were taken from the newer one instead.`)
     }
     return adopted
   }
@@ -216,7 +231,7 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
     // sweep at the end splices that same array while walking it - so with three
     // stale accessories only the middle one was actually unregistered, and the
     // other two stayed in HomeKit as ghost tiles that could never be cleaned up.
-    const unusedDeviceAccessories = [...this.accessories]
+    let unusedDeviceAccessories = [...this.accessories]
 
     const invertDockedStatus = this.config.invertDockedStatus || false
     // Clamped: this value is used as a timer delay in milliseconds, and past
@@ -258,6 +273,7 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
         .setCharacteristic(this.Characteristic.Model, vacuumDevice._vac_model_number || 'Unknown')
         .setCharacteristic(this.Characteristic.SerialNumber, vacuumDevice._dsn)
 
+      accessory.context.newApiOnly = vacuumDevice.newApiOnly
       activeAccessories.push(accessory);
       (accessory as any).control = new SharkIQAccessory(this, accessory, vacuumDevice, this.api.hap.uuid, this.log, invertDockedStatus, dockedUpdateInterval, showErrorSensor, showWaterTankSensor, showMopPlateSensor)
     })
@@ -280,6 +296,13 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
       this.api.publishExternalAccessories(PLUGIN_NAME, activeAccessories)
     } else {
       this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, newAccessories)
+    }
+
+    // A vacuum only the newer API knows is missing from the list whenever that
+    // API cannot be read. That is no proof it was removed from the account, and
+    // removing its accessory would take its room and automations with it.
+    if (!this.newApiListComplete) {
+      unusedDeviceAccessories = unusedDeviceAccessories.filter(accessory => !accessory.context.newApiOnly)
     }
 
     if (unusedDeviceAccessories.length > 0) {

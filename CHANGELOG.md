@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file. This projec
 - fix: show a docked vacuum as docked when it reports true instead of 1
 - fix(matter): let the suction level be changed during a clean
 - fix: keep the reply to a command out of the debug log
+- fix: add newer vacuums when the account also has an older one
 
 ## v1.6.10 (2026-12-28)
 

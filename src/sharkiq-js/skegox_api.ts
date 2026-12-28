@@ -28,6 +28,9 @@ export interface SkegoxDevice {
 // Protocol details are from the MIT-licensed shark2mqtt project
 // (github.com/CamSoper/shark2mqtt).
 export class SkegoxApi {
+  // Whether every device on the account could be read when the list was made
+  public listComplete = false
+
   private log: Logger
   private auth0_file: string
   private europe: boolean
@@ -152,6 +155,7 @@ export class SkegoxApi {
       ? deviceData
       : (deviceData?.items ?? [])
 
+    this.listComplete = true
     for (const item of items) {
       const deviceId: string | undefined = item?.deviceId ?? item?.snd
       if (!deviceId) {
@@ -193,6 +197,7 @@ export class SkegoxApi {
           this.log.debug(`New-API device ${deviceId} ("${label}") has no battery serial number, cannot map it to a DSN.`)
         }
       } catch (error) {
+        this.listComplete = false
         this.log.debug(`Unable to read new-API device ${deviceId}: ${error}`)
       }
     }
