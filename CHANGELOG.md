@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file. This project uses [Semantic Versioning](https://semver.org/)
 
+## v1.6.10 (Pending Release)
+
+### Changed
+
+- chore: add the homepage to package.json
+
 ## v1.6.9 (2026-12-27)
 
 ### Changed

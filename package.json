@@ -16,6 +16,7 @@
     "type": "paypal",
     "url": "https://paypal.me/ggg8291"
   },
+  "homepage": "https://github.com/homebridge-plugins/homebridge-sharkiq",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/homebridge-plugins/homebridge-sharkiq.git"
