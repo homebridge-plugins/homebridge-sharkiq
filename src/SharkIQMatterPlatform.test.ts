@@ -100,3 +100,44 @@ describe('the docked state in matter', () => {
     expect(away.rvcOperationalState.operationalState).toBe(66)
   })
 })
+
+describe('the matter accessory of a vacuum', () => {
+  it('lets the suction level be changed during a clean', () => {
+    const platform: any = Object.create(SharkIQMatterPlatform.prototype)
+    const registerPlatformAccessories = vi.fn()
+    Object.assign(platform, {
+      accessories: [],
+      matterAccessories: new Map(),
+      config: {},
+      log: {
+        info: vi.fn(),
+      },
+      vacuumDevices: [
+        {
+          _dsn: 'DSN1',
+          _name: 'Shark',
+          battery: () => ({ percent: 80 }),
+          power_mode: () => 0,
+        },
+      ],
+      api: {
+        hap: {
+          uuid: {
+            generate: (s: string) => `uuid-${s}`,
+          },
+        },
+        isMatterAvailable: () => true,
+        isMatterEnabled: () => true,
+        matter: { registerPlatformAccessories },
+      },
+      _startVacuumPolling: vi.fn(),
+    })
+
+    platform.discoverDevices()
+
+    const [accessory] = registerPlatformAccessories.mock.calls[0][2]
+    expect(accessory.features.rvcCleanMode.directModeChange).toBe(true)
+    // Homebridge warns when the feature is declared with nothing behind it
+    expect(accessory.handlers.rvcCleanMode.changeToMode).toBeTypeOf('function')
+  })
+})

@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file. This projec
 ### Changed
 
 - fix: show a docked vacuum as docked when it reports true instead of 1
+- fix(matter): let the suction level be changed during a clean
 
 ## v1.6.10 (2026-12-28)
 

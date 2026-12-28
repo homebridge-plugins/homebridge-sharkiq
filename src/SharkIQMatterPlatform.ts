@@ -172,6 +172,11 @@ export class SharkIQMatterPlatform extends SharkIQPlatform {
           firmwareRevision: '1.0.0',
           hardwareRevision: '1.0.0',
           context: { dsn: vacuumDevice._dsn },
+          // The vacuum takes a new suction level during a clean. Without this,
+          // Homebridge refuses the change unless the vacuum is idle.
+          features: {
+            rvcCleanMode: { directModeChange: true },
+          },
           clusters: {
             rvcRunMode: {
               supportedModes: [
