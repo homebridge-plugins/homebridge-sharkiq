@@ -108,6 +108,7 @@ describe('the matter accessory of a vacuum', () => {
     Object.assign(platform, {
       accessories: [],
       matterAccessories: new Map(),
+      alreadySetUp: new Set(),
       config: {},
       log: {
         info: vi.fn(),

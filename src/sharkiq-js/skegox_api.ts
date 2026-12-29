@@ -6,6 +6,7 @@ import { Buffer } from 'node:buffer'
 import crypto from 'node:crypto'
 
 import { getAuth0Data, setAuth0Data } from '../config.js'
+import { cloudFetch, responseError } from '../errorHandling.js'
 import { global_vars } from './const.js'
 
 // One vacuum as the newer SharkNinja API describes it
@@ -65,7 +66,7 @@ export class SkegoxApi {
 
   private async refreshIdToken(auth0Data: Auth0Data): Promise<string> {
     const oauthConfig = this.europe ? global_vars.EU_OAUTH : global_vars.OAUTH
-    const response = await fetch(oauthConfig.TOKEN_URL, {
+    const response = await cloudFetch(oauthConfig.TOKEN_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -78,7 +79,7 @@ export class SkegoxApi {
       }),
     })
     if (!response.ok) {
-      return Promise.reject(new Error(`Unable to refresh the SharkNinja sign-in token. HTTP ${response.status}`))
+      return Promise.reject(responseError(`Unable to refresh the SharkNinja sign-in token. HTTP ${response.status}`, response.status))
     }
     const tokenData = await response.json() as { id_token: string, refresh_token?: string, expires_in?: number }
     const updated: Auth0Data = {
@@ -111,7 +112,7 @@ export class SkegoxApi {
 
   private async request(method: string, path: string, body?: unknown, attempt = 0): Promise<any> {
     const idToken = await this.getIdToken(attempt > 0)
-    const response = await fetch(`${this.base_url}${path}`, {
+    const response = await cloudFetch(`${this.base_url}${path}`, {
       method,
       headers: this.headers(idToken),
       body: body === undefined
@@ -123,7 +124,7 @@ export class SkegoxApi {
     }
     if (!response.ok) {
       const text = await response.text().catch(() => '')
-      return Promise.reject(new Error(`SharkNinja API error (HTTP ${response.status}): ${text}`))
+      return Promise.reject(responseError(`SharkNinja API error (HTTP ${response.status}): ${text}`, response.status))
     }
     // Some endpoints reply with an empty body, which is still a success
     return response.json().catch(() => null)

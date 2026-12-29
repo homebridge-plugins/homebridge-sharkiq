@@ -5,6 +5,7 @@ import type { DeviceDct } from './sharkiq.js'
 
 import { getAuthData, setAuthData } from '../config.js'
 import { TIMEOUTS } from '../constants.js'
+import { isCloudProblem } from '../errorHandling.js'
 import { addSeconds, isValidDate, safeJsonParse, subtractSeconds } from '../utils.js'
 import { global_vars } from './const.js'
 import { Properties } from './properties.js'
@@ -38,6 +39,8 @@ class AylaApi {
 
   // Whether every device on the account could be read when the list was made
   public listComplete = false
+  // Whether SharkNinja refused the saved login, so that only a new sign-in helps
+  public loginRefused = false
 
   // Simple Ayla Networks API wrapper
   constructor(auth_file_path: string, app_id: string, app_secret: string, log: Logger, europe = false) {
@@ -125,6 +128,7 @@ class AylaApi {
     const url = `${this.europe ? global_vars.EU_LOGIN_URL : global_vars.LOGIN_URL}/users/refresh_token.json`
     try {
       const resp = await this.makeRequest('POST', url, refresh_data, null)
+      this.loginRefused = resp.status >= 400 && !isCloudProblem(resp.status)
 
       // Use safe JSON parsing utility
       const parseResult = safeJsonParse(resp.response)
@@ -296,12 +300,14 @@ class AylaApi {
           this.log.warn('SharkClean uses separate servers for US and European regions.')
         }
 
-        const status = await this.attempt_refresh(attempt)
-        if (!status && attempt === 1) {
-          return []
-        } else {
-          return await this.list_devices(attempt + 1)
+        // Refused with a new token as well
+        if (attempt === 1) {
+          this.loginRefused = true
         }
+        const status = await this.attempt_refresh(attempt)
+        return status
+          ? await this.list_devices(attempt + 1)
+          : []
       }
 
       // Use safe JSON parsing utility

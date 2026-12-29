@@ -3,6 +3,7 @@ import type { Logger } from 'homebridge'
 import { join } from 'node:path'
 
 import { generateURL, getAuthData, getOAuthData, removeFile, setAuth0Data, setAuthData } from './config.js'
+import { cloudFetch, CloudUnreachableError, responseError } from './errorHandling.js'
 import { global_vars } from './sharkiq-js/const.js'
 import { addSeconds } from './utils.js'
 
@@ -69,10 +70,12 @@ export async function exchangeOAuthCodeForAuthTokens(
   // token is long lived.
   log?.debug('Request Data keys:', Object.keys(data).join(', '))
 
-  const response = await fetch(oauthConfig.TOKEN_URL, reqData)
+  const response = await cloudFetch(oauthConfig.TOKEN_URL, reqData)
   if (!response.ok) {
-    return Promise.reject(new Error(describeTokenExchangeFailure(response.status)))
+    return Promise.reject(responseError(describeTokenExchangeFailure(response.status), response.status))
   }
+  // The code is used up from here on. So a failure below is never a
+  // CloudUnreachableError: trying again would send a used code.
   const tokenData = await response.json() as { id_token: string, refresh_token?: string, expires_in?: number }
   log?.debug('Token Data received:', [
     `id_token: ${tokenData.id_token ? 'present' : 'missing'}`,
@@ -164,7 +167,9 @@ export class Login {
         try {
           await this.loginCallback(this.oAuthCode)
         } catch (error) {
-          this.log.warn('OAuth data not found with OAuth code set. Please clear the OAuth code and try again.')
+          if (!(error instanceof CloudUnreachableError)) {
+            this.log.warn('OAuth data not found with OAuth code set. Please clear the OAuth code and try again.')
+          }
           return Promise.reject(error)
         }
       }

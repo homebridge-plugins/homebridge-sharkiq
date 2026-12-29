@@ -151,12 +151,17 @@ export class SharkIQMatterPlatform extends SharkIQPlatform {
     const activeMatterAccessories: any[] = []
     const cachedActiveMatterAccessories: any[] = []
     const unusedMatterAccessories = new Map(this.matterAccessories)
+    const newVacuums = new Map<string, SharkIqVacuum>()
 
     this.vacuumDevices.forEach((vacuumDevice) => {
       const uuid = this.api.hap.uuid.generate(vacuumDevice._dsn.toString())
 
       // Remove from the "unused" tracking map now that we've seen it
       unusedMatterAccessories.delete(uuid)
+
+      if (this.alreadySetUp.has(uuid)) {
+        return
+      }
 
       let matterAccessory = this.matterAccessories.get(uuid)
 
@@ -171,7 +176,7 @@ export class SharkIQMatterPlatform extends SharkIQPlatform {
           model: vacuumDevice._vac_model_number || 'Unknown',
           firmwareRevision: '1.0.0',
           hardwareRevision: '1.0.0',
-          context: { dsn: vacuumDevice._dsn },
+          context: { dsn: vacuumDevice._dsn, newApiOnly: vacuumDevice.newApiOnly },
           // The vacuum takes a new suction level during a clean. Without this,
           // Homebridge refuses the change unless the vacuum is idle.
           features: {
@@ -243,9 +248,7 @@ export class SharkIQMatterPlatform extends SharkIQPlatform {
       }
 
       activeMatterAccessories.push(matterAccessory)
-
-      // Start a polling loop to push live vacuum state into Matter cluster attributes
-      this._startVacuumPolling(matterApi, uuid, vacuumDevice)
+      newVacuums.set(uuid, vacuumDevice)
     })
 
     // Register new Matter accessories with Homebridge
@@ -258,8 +261,10 @@ export class SharkIQMatterPlatform extends SharkIQPlatform {
           matterApi.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, cachedActiveMatterAccessories)
         }
 
-        matterApi.publishExternalAccessories(PLUGIN_NAME, activeMatterAccessories)
-        this.log.info(`Published ${activeMatterAccessories.length} Matter accessory(ies) as external device(s).`)
+        if (activeMatterAccessories.length > 0) {
+          matterApi.publishExternalAccessories(PLUGIN_NAME, activeMatterAccessories)
+          this.log.info(`Published ${activeMatterAccessories.length} Matter accessory(ies) as external device(s).`)
+        }
       } else if (accessoriesToRegister.length > 0) {
         matterApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, accessoriesToRegister)
         this.log.info(`Registered ${accessoriesToRegister.length} Matter accessory(ies) with Homebridge.`)
@@ -270,10 +275,20 @@ export class SharkIQMatterPlatform extends SharkIQPlatform {
       return
     }
 
-    // Remove any Matter accessories whose vacuums are no longer in the config
+    // Only now, as the fallback above sets the vacuums up in HAP instead
+    newVacuums.forEach((vacuumDevice, uuid) => {
+      this.alreadySetUp.add(uuid)
+      // Start a polling loop to push live vacuum state into Matter cluster attributes
+      this._startVacuumPolling(matterApi, uuid, vacuumDevice)
+    })
+
+    // Remove any Matter accessories whose vacuums are no longer in the config. A
+    // vacuum that could not be read is missing too, but a later search can still
+    // find it, and removing its accessory would lose its place in the home.
     const toUnregister = [
       ...unusedMatterAccessories.values(),
-    ]
+    ].filter(({ context }) => !this.lookAgain
+      && (context?.newApiOnly ? this.newApiListComplete : this.aylaListComplete))
     toUnregister.forEach((unusedAccessory) => {
       this.log.info(`Removing unused Matter accessory: ${unusedAccessory.displayName}`)
       this.matterAccessories.delete(unusedAccessory.UUID)
