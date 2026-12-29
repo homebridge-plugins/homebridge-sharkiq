@@ -9,6 +9,7 @@ import { OperatingModes, PowerModes, Properties } from './sharkiq-js/sharkiq.js'
 
 export class SharkIQAccessory {
   private updateTimer?: ReturnType<typeof setTimeout>
+  private stopped = false
   private service: Service
   private dockedStatusService: Service
   private vacuumPausedService: Service
@@ -149,18 +150,21 @@ export class SharkIQAccessory {
   // its async callback could overlap itself on a slow cycle. Rescheduling after
   // each run fixes all three.
   async retrieveVacuumStateInterval(): Promise<void> {
-    const runOnce = async () => {
-      await this.retrieveVacuumStates()
-        .catch(createPromiseRejectionHandler(this.log, 'interval update'))
-      this.updateTimer = setTimeout(() => void runOnce(), this.dockedUpdateInterval + this.dockedDelay)
+    // The shutdown can come while the vacuum is being read
+    if (this.stopped) {
+      return
     }
-
-    this.updateTimer = setTimeout(() => void runOnce(), this.dockedUpdateInterval + this.dockedDelay)
+    this.updateTimer = setTimeout(() => {
+      void this.retrieveVacuumStates()
+        .catch(createPromiseRejectionHandler(this.log, 'interval update'))
+        .then(() => this.retrieveVacuumStateInterval())
+    }, this.dockedUpdateInterval + this.dockedDelay)
   }
 
   // Stop polling, so the timer does not keep calling the cloud - or hold the
   // process open - after Homebridge has asked the plugin to stop
   public shutdown(): void {
+    this.stopped = true
     if (this.updateTimer) {
       clearTimeout(this.updateTimer)
       this.updateTimer = undefined

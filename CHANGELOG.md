@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file. This projec
 
 - chore(deps): update the antfu eslint config to v11
 - fix: try again by itself when the cloud cannot be reached at startup
+- fix: stop reading the vacuums when homebridge stops
 
 ## v1.6.11 (2026-12-29)
 

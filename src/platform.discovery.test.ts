@@ -551,6 +551,41 @@ describe.each([
     expect(calls).toHaveLength(1)
   })
 
+  it.each([
+    ['new', {}],
+    [
+      'external',
+      { externalAccessory: true },
+    ],
+  ])('is not read any more after the shutdown, when it is %s', async (_kind, config) => {
+    const { start, shutdown } = homebridge(config, Platform)
+    await start()
+    // HAP has a timer of its own for a second
+    await vi.advanceTimersByTimeAsync(2 * SECOND)
+    expect(vi.getTimerCount()).toBe(2)
+    shutdown()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('is not read again when the shutdown comes during a read', async () => {
+    const { start, shutdown } = homebridge({}, Platform)
+    await start()
+    await vi.advanceTimersByTimeAsync(2 * SECOND)
+    let goOn!: () => void
+    const wait = new Promise<void>(resolve => goOn = resolve)
+    const read = vi.fn(async (url: string) => {
+      await wait
+      return answer(url)
+    })
+    vi.stubGlobal('fetch', read)
+    await vi.advanceTimersToNextTimerAsync()
+    expect(read).toHaveBeenCalled()
+    shutdown()
+    goOn()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('shares one saved login between the searches', async () => {
     aylaVacuums.BB = false
     const { platform, start } = homebridge({}, Platform)

@@ -45,6 +45,9 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
   // The UUIDs of the vacuums which are set up, so that a later search leaves
   // them alone
   protected readonly alreadySetUp = new Set<string>()
+  // Every vacuum in HomeKit, to stop their timers. `accessories` only has the
+  // restored ones, and none that are published as external accessories.
+  private readonly controls: SharkIQAccessory[] = []
 
   constructor(
     public readonly log: Logger,
@@ -358,7 +361,7 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
   // Stop every timer this platform started. Overridden by the Matter platform,
   // which owns its own poll timers.
   protected shutdownPolling(): void {
-    this.accessories.forEach(accessory => (accessory as any).control?.shutdown?.())
+    this.controls.forEach(control => control.shutdown())
   }
 
   // Add vacuums to Homebridge.
@@ -419,8 +422,10 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
         .setCharacteristic(this.Characteristic.SerialNumber, vacuumDevice._dsn)
 
       accessory.context.newApiOnly = vacuumDevice.newApiOnly
-      activeAccessories.push(accessory);
-      (accessory as any).control = new SharkIQAccessory(this, accessory, vacuumDevice, this.api.hap.uuid, this.log, invertDockedStatus, dockedUpdateInterval, showErrorSensor, showWaterTankSensor, showMopPlateSensor)
+      activeAccessories.push(accessory)
+      const control = new SharkIQAccessory(this, accessory, vacuumDevice, this.api.hap.uuid, this.log, invertDockedStatus, dockedUpdateInterval, showErrorSensor, showWaterTankSensor, showMopPlateSensor);
+      (accessory as any).control = control
+      this.controls.push(control)
     })
 
     if (externalAccessory) {
