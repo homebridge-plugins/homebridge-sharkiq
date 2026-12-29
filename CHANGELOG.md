@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file. This projec
 - fix: add newer vacuums when the account also has an older one
 - fix: keep a vacuum in home when it could not be read at startup
 - fix: show no response for a vacuum that could not be read, and refuse its commands
+- docs: add the certified by homebridge badge to the readme
 
 ## v1.6.10 (2026-12-28)
 
