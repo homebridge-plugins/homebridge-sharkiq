@@ -64,6 +64,7 @@ async function polledState(properties: Record<string, unknown>, config: Record<s
   platform.matterRefreshers = new Map()
   platform.matterPollTimers = new Map()
   platform.matterRooms = new Map()
+  platform.roomsNeedRestart = new Set()
 
   const state: Record<string, any> = {}
   platform._startVacuumPolling({
@@ -184,6 +185,7 @@ async function vacuumInMatter(roomList: string | undefined) {
     matterRefreshers: new Map(),
     matterPollTimers: new Map(),
     matterRooms: new Map(),
+    roomsNeedRestart: new Set(),
     alreadySetUp: new Set(),
     config: {},
     log,
@@ -309,5 +311,26 @@ describe('rooms that change while homebridge runs (#115)', () => {
 
     expect(vacuum.clean_rooms).toHaveBeenCalledWith([])
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('no longer on this vacuum'))
+  })
+
+  it('asks once for a restart when the vacuum had no rooms at startup', async () => {
+    const { log, poll, properties, rooms } = await vacuumInMatter(undefined)
+    expect(log.warn).not.toHaveBeenCalled()
+
+    properties.Robot_Room_List = 'MAP1:Kitchen:Hallway'
+    await poll()
+    await poll()
+
+    expect(rooms()).toBeUndefined()
+    expect(log.warn).toHaveBeenCalledTimes(1)
+    expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/Kitchen, Hallway.*Restart Homebridge/))
+  })
+
+  it('asks for no restart when the vacuum has a map without rooms', async () => {
+    const { log, poll, properties } = await vacuumInMatter(undefined)
+    properties.Robot_Room_List = 'MAP1:'
+    await poll()
+
+    expect(log.warn).not.toHaveBeenCalled()
   })
 })

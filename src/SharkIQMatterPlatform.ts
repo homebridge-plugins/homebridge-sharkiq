@@ -53,6 +53,8 @@ export class SharkIQMatterPlatform extends SharkIQPlatform {
    * has no entry, as it has no ServiceArea cluster.
    */
   private readonly matterRooms = new Map<string, { ids: Map<string, number>, shown: number[] }>()
+  // The vacuums whose first rooms need a restart, so that the log says it once
+  private readonly roomsNeedRestart = new Set<string>()
 
   protected override shutdownPolling(): void {
     super.shutdownPolling()
@@ -575,6 +577,12 @@ export class SharkIQMatterPlatform extends SharkIQPlatform {
   private async _updateRooms(matterApi: any, uuid: string, vacuumDevice: SharkIqVacuum): Promise<void> {
     const given = this.matterRooms.get(uuid)
     if (!given) {
+      // A cluster cannot be added to an accessory that is already running
+      const rooms = vacuumDevice.get_room_list().filter(name => name !== '')
+      if (rooms.length > 0 && !this.roomsNeedRestart.has(uuid)) {
+        this.roomsNeedRestart.add(uuid)
+        this.log.warn(`${vacuumDevice._name}: the vacuum now has rooms (${rooms.join(', ')}). Restart Homebridge to show them in Matter.`)
+      }
       return
     }
     const supportedAreas = buildSupportedAreas(vacuumDevice.get_room_list(), given.ids)
