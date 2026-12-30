@@ -13,6 +13,7 @@ All notable changes to this project will be documented in this file. This projec
 - fix(matter): ask for a restart when a vacuum gets its first rooms while homebridge runs
 - fix(matter): start with the rooms of the newer api when a vacuum is on both
 - fix(matter): show the room names from the app for vacuums that only report ids
+- chore: log what the vacuum reports about its map when its rooms have no names
 
 ## v1.6.12 (2026-12-29)
 

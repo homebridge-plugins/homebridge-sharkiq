@@ -57,6 +57,43 @@ export function hasRoomIds(rooms: string[]): boolean {
   return rooms.some(room => /^AZ_\d+$/.test(room))
 }
 
+/**
+ * What a vacuum reports about its map, for the debug log when its rooms have no
+ * names (#115).
+ *
+ * ⚠️ People post their debug log in public, and a vacuum also reports logins,
+ * its network and its owner. So this is a list of what may be shown. Do not add
+ * `fileList`, `robot_status` or `JSON_Data_Log`: nobody knows all that is in them.
+ */
+const MAP_PROPERTIES = [
+  'Default_Floor',
+  'Floor_ID',
+  'MapExploreStatus',
+  'Map_Review_Status',
+  'map_settings',
+  'auto_nogo_zone',
+] as const
+
+/** The longest value of one property in that line */
+const MAP_VALUE_LENGTH = 200
+
+export function describeMap(values: Record<string, unknown>, dsn: string): string {
+  const parts = MAP_PROPERTIES.map((name) => {
+    if (values[name] === undefined) {
+      return `${name}: not reported`
+    }
+    const value = JSON.stringify(values[name])
+    // None of these should have a link, an email address or the serial number
+    if (/@|:\/\//.test(value) || value.toUpperCase().includes(dsn.toUpperCase())) {
+      return `${name}: hidden, ${value.length} characters`
+    }
+    return value.length > MAP_VALUE_LENGTH
+      ? `${name}: ${value.slice(0, MAP_VALUE_LENGTH)}... (${value.length} characters)`
+      : `${name}: ${value}`
+  })
+  return `Map details: ${parts.join(' | ')}`
+}
+
 /** The rooms in the MARD file: the name in the app, and the id for the vacuum. */
 export interface RoomFile {
   /** The map the rooms are on, as in `Robot_Room_List` */
@@ -1089,6 +1126,9 @@ class SharkIqVacuum {
       result = `could not be read (${String(error).replace(/https?:\S+/g, 'link')})`
     }
     this.log.debug(`Room names (MARD): ${result}`)
+    if (this.roomFile?.identifier !== identifier) {
+      this.log.debug(describeMap(this.property_values, this._dsn))
+    }
   }
 
   // Update or set properties locally from update function

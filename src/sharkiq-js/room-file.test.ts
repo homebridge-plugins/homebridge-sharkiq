@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { TIMEOUTS } from '../constants.js'
-import { hasRoomIds, readRoomFile, SharkIqVacuum } from './sharkiq.js'
+import { describeMap, hasRoomIds, readRoomFile, SharkIqVacuum } from './sharkiq.js'
 
 /**
  * Some vacuums have their own ids in `Robot_Room_List`, and not the names from
@@ -92,6 +92,69 @@ describe('readRoomFile', () => {
     ]) {
       expect(readRoomFile(file)).toBeUndefined()
     }
+  })
+})
+
+describe('describeMap', () => {
+  it('shows what the vacuum reports about its map, and what it does not report', () => {
+    const line = describeMap({
+      Floor_ID: '',
+      map_settings: {
+        rooms: ['Kitchen'],
+      },
+    }, 'DSN1')
+    expect(line).toContain('Floor_ID: "" | ')
+    expect(line).toContain('map_settings: {"rooms":["Kitchen"]}')
+    expect(line).toContain('Map_Review_Status: not reported')
+  })
+
+  it('shows nothing else that a vacuum reports', () => {
+    // Every property of the vacuum in #115, from its log
+    const shown = [
+      'Default_Floor',
+      'Floor_ID',
+      'MapExploreStatus',
+      'Map_Review_Status',
+      'auto_nogo_zone',
+      'map_settings',
+    ]
+    const others = [
+      'JSON_Data_Log',
+      'User_Information',
+      'WiFiModuleSerialNumber',
+      'auth_key',
+      'fileList',
+      'migration_auth',
+      'robot_status',
+      'user_linked',
+      'something_new',
+    ]
+    const values = Object.fromEntries([
+      ...shown,
+      ...others,
+    ].map(name => [name, `value of ${name}`]))
+    const line = describeMap(values, 'DSN1')
+    expect(line.match(/value of \w+/g)?.sort()).toEqual(shown.map(name => `value of ${name}`))
+  })
+
+  it('hides a value with a link, an email address or the serial number', () => {
+    for (const value of [
+      'https://files.example/x?key=secret',
+      'secret@example.com',
+      { id: 'dsn1-secret' },
+    ]) {
+      const line = describeMap({ map_settings: value }, 'DSN1')
+      expect(line).toContain('map_settings: hidden')
+      expect(line).not.toContain('secret')
+    }
+  })
+
+  it('cuts a long value', () => {
+    const line = describeMap({
+      map_settings: 'x'.repeat(5000),
+    }, 'DSN1')
+    expect(line).toContain('... (5002 characters)')
+    expect(line.length).toBeLessThan(500)
   })
 })
 
@@ -211,6 +274,18 @@ describe('the rooms of a vacuum with ids in its room list', () => {
     await poll()
     expect(vacuum.get_room_list()).toContain('Kitchen')
     expect(getRoomFile).toHaveBeenCalledTimes(2)
+  })
+
+  it('get a line with the map details in the log, only when there are no names', async () => {
+    getRoomFile.mockResolvedValueOnce(undefined)
+    await poll()
+    expect(debug).toHaveBeenCalledWith(expect.stringContaining('Map details: '))
+
+    debug.mockClear()
+    reportFile('2.bin')
+    await poll()
+    expect(debug).toHaveBeenCalledWith(expect.stringContaining('AZ_3 = Kitchen'))
+    expect(debug).not.toHaveBeenCalledWith(expect.stringContaining('Map details: '))
   })
 
   it('never have the link of the file in the log', async () => {
