@@ -273,4 +273,65 @@ describe('skegoxApi', () => {
     expect(state).toContain('desired Operating_Mode=')
     expect(state).toContain('connected=')
   })
+
+  describe('the file with the room names', () => {
+    const LINK = 'https://files.example/mard.bin?X-Amz-Signature=secret'
+    /** A client whose api answers with these files, and what each request had */
+    async function clientWithFiles(files: unknown, fileStatus = 200) {
+      const mock = stubFetch()
+      const api = new SkegoxApi(log, writeAuth0File(dir))
+      await api.init()
+      const requests: [string, any][] = []
+      const answer = mock.getMockImplementation()!
+      mock.mockImplementation(async (url: string, options: any) => {
+        requests.push([url, options])
+        if (url === LINK) {
+          return new Response('{"floor_id":"F"}', { status: fileStatus })
+        }
+        return url.includes('/property-files')
+          ? new Response(JSON.stringify({ files }))
+          : answer(url, options)
+      })
+      return { api, requests }
+    }
+
+    it('is read through the link that the api gives, without the login', async () => {
+      const { api, requests } = await clientWithFiles([
+        { presignedUrl: LINK },
+      ])
+      expect(await api.getRoomFile('dsn123')).toEqual({ floor_id: 'F' })
+      expect(requests[0][0]).toMatch(/\/devicesEndUserController\/HH1\/devices\/SND1\/property-files\?properties=MARD$/)
+      expect(requests[1][0]).toBe(LINK)
+      expect(requests[1][1].headers).toBeUndefined()
+      expect(log.debug.mock.calls.flat().join()).not.toContain('secret')
+    })
+
+    it('is undefined when there is none, or no safe link', async () => {
+      for (const files of [
+        undefined,
+        [],
+        [{}],
+        [
+          { presignedUrl: 'http://files.example/mard.bin' },
+        ],
+      ]) {
+        const { api, requests } = await clientWithFiles(files)
+        expect(await api.getRoomFile('DSN123')).toBeUndefined()
+        expect(requests).toHaveLength(1)
+      }
+    })
+
+    it('is undefined for a vacuum that is not on this api', async () => {
+      const { api, requests } = await clientWithFiles([])
+      expect(await api.getRoomFile('OTHER')).toBeUndefined()
+      expect(requests).toEqual([])
+    })
+
+    it('gives an error without the link when it cannot be read', async () => {
+      const { api } = await clientWithFiles([
+        { presignedUrl: LINK },
+      ], 403)
+      await expect(api.getRoomFile('DSN123')).rejects.toThrow(/^HTTP 403 for the file$/)
+    })
+  })
 })

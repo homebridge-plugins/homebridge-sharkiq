@@ -6,6 +6,7 @@ import { Buffer } from 'node:buffer'
 import crypto from 'node:crypto'
 
 import { getAuth0Data, setAuth0Data } from '../config.js'
+import { TIMEOUTS } from '../constants.js'
 import { cloudFetch, responseError } from '../errorHandling.js'
 import { global_vars } from './const.js'
 
@@ -263,6 +264,32 @@ export class SkegoxApi {
       values,
     })
     return values
+  }
+
+  /**
+   * The MARD file (Mobile App Room Definition) of a vacuum, in which the
+   * SharkClean app keeps the names of the rooms. Undefined when there is none.
+   * The API answers with a link that holds a signature, so ⚠️ the link must
+   * never be in the log.
+   */
+  async getRoomFile(dsn: string): Promise<unknown> {
+    const deviceId = this.dsn_to_device_id.get(String(dsn).trim().toUpperCase())
+    if (!deviceId || !this.household_id) {
+      return undefined
+    }
+    const answer = await this.request('GET', `/devicesEndUserController/${this.household_id}/devices/${deviceId}/property-files?properties=MARD`)
+    const link = answer?.files?.[0]?.presignedUrl
+    if (typeof link !== 'string' || !link.startsWith('https://')) {
+      return undefined
+    }
+    // Without the headers of the API: they hold the login, and the link needs none
+    const response = await cloudFetch(link, {
+      signal: AbortSignal.timeout(TIMEOUTS.ROOM_FILE),
+    })
+    if (!response.ok) {
+      throw responseError(`HTTP ${response.status} for the file`, response.status)
+    }
+    return response.json()
   }
 
   // One-line summary of what the new API currently holds for this vacuum,

@@ -21,4 +21,8 @@ export const TIMEOUTS = {
   SEARCH_RETRY: 30 * 1000,
   SEARCH_RETRY_MAX: 5 * 60 * 1000,
   SEARCH_RETRY_MAX_PARTIAL: 60 * 60 * 1000,
+  // How long the file with the room names can take, and the wait before it is
+  // read again when it gave no names
+  ROOM_FILE: 10 * 1000,
+  ROOM_FILE_RETRY: 15 * 60 * 1000,
 } as const

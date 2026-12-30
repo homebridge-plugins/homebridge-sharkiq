@@ -5,6 +5,7 @@ import type { SkegoxApi } from './skegox_api.js'
 
 import { Buffer, transcode } from 'node:buffer'
 
+import { TIMEOUTS } from '../constants.js'
 import { safeJsonParse } from '../utils.js'
 import { global_vars } from './const.js'
 import { ERROR_MESSAGES, OperatingModes, PowerModes, Properties } from './properties.js'
@@ -45,6 +46,51 @@ export function describeRoomList(raw: unknown): string {
     return `${label}: map "${identifier}" reported, but no rooms in it.`
   }
   return `${label}: map "${identifier}" with ${rooms.length} room(s): ${rooms.join(', ')}`
+}
+
+/**
+ * Whether a room list has the vacuum's own ids for its rooms, such as `AZ_1`,
+ * and not the names from the SharkClean app (#115). Such a list can also lack
+ * rooms: an RV2930 with six rooms gave two of them.
+ */
+export function hasRoomIds(rooms: string[]): boolean {
+  return rooms.some(room => /^AZ_\d+$/.test(room))
+}
+
+/** The rooms in the MARD file: the name in the app, and the id for the vacuum. */
+export interface RoomFile {
+  /** The map the rooms are on, as in `Robot_Room_List` */
+  identifier: string
+  ids: Map<string, string>
+}
+
+/**
+ * Read the rooms from the MARD file, or undefined when it has none.
+ *
+ * The format is not documented. It is the same in the files of an RV2820 and an
+ * RV2930 that the projects shark2mqtt (issue 4) and matterbridge-sharkiq (pull
+ * request 3) show. Areas that are not a room, such as a no-go zone, have another
+ * word than `UserRoom` in `area_meta_data`.
+ */
+export function readRoomFile(file: any): RoomFile | undefined {
+  if (typeof file?.floor_id !== 'string' || !Array.isArray(file.areas)) {
+    return undefined
+  }
+  const ids = new Map<string, string>()
+  for (const area of file.areas) {
+    const id = area?.robot_room_name
+    if (typeof id !== 'string' || id === '' || !String(area.area_meta_data).startsWith('UserRoom:')) {
+      continue
+    }
+    const name = String(area.user_room_name ?? '').trim() || id
+    // Matter needs a different name for each room
+    ids.set(ids.has(name)
+      ? `${name} (${id})`
+      : name, id)
+  }
+  return ids.size > 0
+    ? { identifier: file.floor_id, ids }
+    : undefined
 }
 
 /**
@@ -611,6 +657,10 @@ class SharkIqVacuum {
   newApiOnly: boolean
   /** Per-vacuum overrides for the V3 room-clean payload (#41) */
   roomCleanOptions: RoomCleanOptions
+  /** The rooms from the MARD file, for a vacuum with ids in its room list (#115) */
+  private roomFile?: RoomFile
+  /** The last time that file was read: what the vacuum reported then, and if it gave the names */
+  private roomFileRead = { at: 0, map: '', done: false }
 
   // Shark IQ vacuum entity
   constructor(ayla_api: AylaApi, device_dct: DeviceDct, log: Log, europe = false) {
@@ -992,6 +1042,7 @@ class SharkIqVacuum {
       // else, because the list of names was never printed.
       this.log.debug(`New-API properties: ${names.sort().join(', ')}`)
       this.log.debug(this.describeRoomList())
+      await this._update_room_file()
       // Values, not just names. Which of the three area-filter generations the
       // vacuum actually acts on can only be found by watching which one changes
       // when a single-room clean is started from the SharkClean app (#41).
@@ -1001,6 +1052,43 @@ class SharkIqVacuum {
       this.log.debug(`New SharkNinja API state read failed (${error}), falling back to the Ayla API.`)
       return false
     }
+  }
+
+  /**
+   * Read the MARD file when the room list has ids and no names. The file is about
+   * 200 kB, so once it gave the names it is read again only when the vacuum
+   * reports a new file or another list. Without names, it is tried again later.
+   */
+  private async _update_room_file(): Promise<void> {
+    const list = this.get_property_value(Properties.ROBOT_ROOM_LIST)
+    const [identifier, ...rooms] = String(list ?? '').split(':')
+    if (!hasRoomIds(rooms)) {
+      return
+    }
+    const reported = this.get_property_value('fileList')?.MARD
+    const map = JSON.stringify([list, reported])
+    const { at, done } = this.roomFileRead
+    if (map === this.roomFileRead.map && (done || Date.now() - at < TIMEOUTS.ROOM_FILE_RETRY)) {
+      return
+    }
+    this.roomFileRead = {
+      at: Date.now(),
+      map,
+      done: false,
+    }
+    let result = 'no file with rooms'
+    try {
+      const file = readRoomFile(await this.skegox!.getRoomFile(this._dsn))
+      if (file) {
+        this.roomFile = file
+        // A vacuum that does not report the file cannot say when it changes
+        this.roomFileRead.done = file.identifier === identifier && reported !== undefined
+        result = `map "${file.identifier}" with ${file.ids.size} room(s): ${[...file.ids].map(([name, id]) => `${id} = ${name}`).join(', ')}`
+      }
+    } catch (error) {
+      result = `could not be read (${String(error).replace(/https?:\S+/g, 'link')})`
+    }
+    this.log.debug(`Room names (MARD): ${result}`)
   }
 
   // Update or set properties locally from update function
@@ -1101,8 +1189,9 @@ class SharkIqVacuum {
     return describeRoomList(this.property_values?.[Properties.ROBOT_ROOM_LIST])
   }
 
-  // Get object of the device room list for starting a clean
-  _get_device_room_list(): { identifier: string, rooms: string[] } {
+  // Get object of the device room list for starting a clean. `ids` is there when
+  // the vacuum does not know its rooms by the names in `rooms`.
+  _get_device_room_list(): { identifier: string, rooms: string[], ids?: Map<string, string> } {
     // Many models never report Robot_Room_List at all. This used to call .split()
     // on undefined and throw, which aborted Matter registration entirely and left
     // the owner with no accessories - after the cached HAP ones had already been
@@ -1111,11 +1200,19 @@ class SharkIqVacuum {
     if (typeof room_list !== 'string' || room_list === '') {
       return { identifier: '', rooms: [] }
     }
-    const split = room_list.split(':')
-    return {
-      identifier: split[0],
-      rooms: split.slice(1),
+    const [identifier, ...rooms] = room_list.split(':')
+    // The file can be of another map, on which the same id is another room
+    if (hasRoomIds(rooms) && this.roomFile?.identifier === identifier) {
+      const { ids } = this.roomFile
+      return {
+        identifier,
+        rooms: [
+          ...ids.keys(),
+        ],
+        ids,
+      }
     }
+    return { identifier, rooms }
   }
 
   // Get device room list (will output * for all)
@@ -1136,9 +1233,11 @@ class SharkIqVacuum {
         // both the property AND the encoding - V3 is JSON, V2 a binary blob, so
         // the two are not interchangeable (#41).
         const property = chooseAreaFilterProperty(this.property_values)
+        const { identifier, ids } = this._get_device_room_list()
+        const known = rooms.map(room => ids?.get(room) ?? room)
         const payload = property === 'AreasToClean_V3'
-          ? encodeRoomListV3(rooms, this._get_device_room_list().identifier, this.roomCleanOptions)
-          : this._encode_room_list(rooms)
+          ? encodeRoomListV3(known, identifier, this.roomCleanOptions)
+          : this._encode_room_list(known)
         this.log.debug(`Starting a clean of ${rooms.length} room(s) via ${property}: ${payload}`)
         await this.set_property_value(property, payload)
       } else {
