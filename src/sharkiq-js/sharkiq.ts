@@ -173,21 +173,32 @@ export interface MatterSupportedArea {
 /**
  * Turn the vacuum's room list into Matter `supportedAreas`.
  *
- * ⚠️ Area ids are the room's 1-based position in the list, so they are only as
- * stable as the order the vacuum reports. If a user renames or reorders rooms in
- * the SharkClean app, a controller's saved selection can point at a different
- * room. Ids start at 1 because 0 is a reserved-looking value that some
+ * A room in `areaIds` keeps its id, and a new room gets the next free one, which
+ * is added to `areaIds`. An id is never used again for another room, or a choice
+ * made in Home could clean the wrong one after a change in the SharkClean app.
+ *
+ * ⚠️ Nothing keeps the ids over a restart: they then follow the order of the list
+ * again. They start at 1 because 0 is a reserved-looking value that some
  * controllers treat as "unset".
+ *
+ * An empty or repeated name is left out, as matter.js refuses the whole list for it.
  */
-export function buildSupportedAreas(rooms: string[]): MatterSupportedArea[] {
-  return rooms.map((locationName, index) => ({
-    areaId: index + 1,
-    mapId: null,
-    areaInfo: {
-      locationInfo: { locationName, floorNumber: null, areaType: null },
-      landmarkInfo: null,
-    },
-  }))
+export function buildSupportedAreas(rooms: string[], areaIds = new Map<string, number>()): MatterSupportedArea[] {
+  const names = [
+    ...new Set(rooms),
+  ].filter(name => name !== '')
+  return names.map((locationName) => {
+    const areaId = areaIds.get(locationName) ?? Math.max(0, ...areaIds.values()) + 1
+    areaIds.set(locationName, areaId)
+    return {
+      areaId,
+      mapId: null,
+      areaInfo: {
+        locationInfo: { locationName, floorNumber: null, areaType: null },
+        landmarkInfo: null,
+      },
+    }
+  })
 }
 
 /** The full ServiceArea cluster state, as matter.js requires it. */
@@ -226,16 +237,19 @@ export function buildServiceAreaCluster(rooms: string[]): MatterServiceAreaClust
 /**
  * Map the area ids a controller selected back to the room names the vacuum wants.
  *
- * Unknown ids are dropped rather than throwing: a stale selection left over from
- * a renamed map should clean the rooms it still recognises, not fail outright.
+ * `rooms` is what the vacuum reports now, and `areaIds` the ids Matter was given.
+ * Unknown ids, and rooms the vacuum no longer has, are dropped rather than
+ * throwing: a stale selection left over from a renamed map should clean the rooms
+ * it still recognises, not fail outright.
  * An empty result means "no recognised rooms", which callers must treat as a
  * whole-house clean rather than an empty area filter — writing an empty filter is
  * what stopped the vacuum leaving the dock in #68.
  */
-export function areaIdsToRoomNames(areaIds: number[], rooms: string[]): string[] {
-  return areaIds
-    .map(id => rooms[id - 1])
-    .filter((name): name is string => typeof name === 'string')
+export function areaIdsToRoomNames(selected: number[], rooms: string[], areaIds: Map<string, number>): string[] {
+  const names = new Map([...areaIds].map(([name, id]) => [id, name]))
+  return selected
+    .map(id => names.get(id))
+    .filter((name): name is string => name !== undefined && rooms.includes(name))
 }
 
 /**

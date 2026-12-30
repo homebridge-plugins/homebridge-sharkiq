@@ -63,6 +63,7 @@ async function polledState(properties: Record<string, unknown>, config: Record<s
   }
   platform.matterRefreshers = new Map()
   platform.matterPollTimers = new Map()
+  platform.matterRooms = new Map()
 
   const state: Record<string, any> = {}
   platform._startVacuumPolling({
@@ -108,6 +109,7 @@ describe('the matter accessory of a vacuum', () => {
     Object.assign(platform, {
       accessories: [],
       matterAccessories: new Map(),
+      matterRooms: new Map(),
       alreadySetUp: new Set(),
       config: {},
       log: {
@@ -140,5 +142,172 @@ describe('the matter accessory of a vacuum', () => {
     expect(accessory.features.rvcCleanMode.directModeChange).toBe(true)
     // Homebridge warns when the feature is declared with nothing behind it
     expect(accessory.handlers.rvcCleanMode.changeToMode).toBeTypeOf('function')
+  })
+})
+
+/**
+ * A vacuum that is set up in Matter with these rooms. `state` is what Matter
+ * holds, and `poll` reads the vacuum once.
+ */
+async function vacuumInMatter(roomList: string | undefined) {
+  const log = {
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+  }
+  const vacuum = new SharkIqVacuum({} as any, {
+    dsn: 'DSN1',
+    key: '',
+    oem_model: '',
+    product_name: 'Shark',
+  }, log as any)
+  vacuum.update = vi.fn().mockResolvedValue(0)
+  vacuum.clean_rooms = vi.fn().mockResolvedValue(undefined)
+  const properties: Record<string, unknown> = vacuum.property_values
+  Object.assign(properties, { DockedStatus: 1, Operating_Mode: 3, Robot_Room_List: roomList })
+
+  let accessory: any
+  const matter = {
+    registerPlatformAccessories: vi.fn((_plugin: string, _platform: string, [registered]: any[]) => {
+      accessory = registered
+    }),
+    getAccessoryState: vi.fn(async (_uuid: string, cluster: string) => accessory.clusters[cluster]),
+    updateAccessoryState: vi.fn(async (_uuid: string, cluster: string, attributes: object) => {
+      Object.assign(accessory.clusters[cluster], attributes)
+    }),
+  }
+  const platform: any = Object.create(SharkIQMatterPlatform.prototype)
+  Object.assign(platform, {
+    accessories: [],
+    matterAccessories: new Map(),
+    matterRefreshers: new Map(),
+    matterPollTimers: new Map(),
+    matterRooms: new Map(),
+    alreadySetUp: new Set(),
+    config: {},
+    log,
+    vacuumDevices: [vacuum],
+    api: {
+      hap: {
+        uuid: {
+          generate: (s: string) => s,
+        },
+      },
+      isMatterAvailable: () => true,
+      isMatterEnabled: () => true,
+      matter,
+    },
+    _refreshMatterStateAfterCommand: vi.fn(),
+  })
+  platform.discoverDevices()
+  platform.matterPollTimers.forEach((timer: any) => clearInterval(timer))
+
+  const poll = (): Promise<void> => platform.matterRefreshers.get('DSN1')()
+  await poll()
+  return {
+    log,
+    matter,
+    poll,
+    properties,
+    vacuum,
+    handlers: accessory.handlers,
+    state: accessory.clusters,
+    rooms: () => accessory.clusters.serviceArea?.supportedAreas
+      .map((area: any) => `${area.areaId} ${area.areaInfo.locationInfo.locationName}`),
+  }
+}
+
+describe('rooms that change while homebridge runs (#115)', () => {
+  it('gives matter the new rooms, without a restart', async () => {
+    const { poll, properties, rooms } = await vacuumInMatter('MAP1:AZ_1')
+    expect(rooms()).toEqual(['1 AZ_1'])
+
+    properties.Robot_Room_List = 'MAP1:Kitchen:Hallway'
+    await poll()
+
+    expect(rooms()).toEqual(['2 Kitchen', '3 Hallway'])
+  })
+
+  it('writes nothing while the rooms stay the same, in any order', async () => {
+    const { matter, poll, properties } = await vacuumInMatter('MAP1:Kitchen:Hallway')
+    properties.Robot_Room_List = 'MAP1:Hallway:Kitchen'
+    await poll()
+
+    expect(matter.updateAccessoryState.mock.calls.filter(([, cluster]) => cluster === 'serviceArea')).toEqual([])
+  })
+
+  it('asks for the room list at every poll, as the older api only gives what is asked for', async () => {
+    const { vacuum } = await vacuumInMatter('MAP1:Kitchen')
+    expect(vi.mocked(vacuum.update).mock.lastCall?.[0]).toContain('Robot_Room_List')
+  })
+
+  it('keeps the selected rooms that are still there, and takes out the others', async () => {
+    const { poll, properties, state } = await vacuumInMatter('MAP1:Kitchen:Hallway')
+    state.serviceArea.selectedAreas = [1, 2]
+
+    properties.Robot_Room_List = 'MAP1:Lounge:Hallway'
+    await poll()
+
+    expect(state.serviceArea.selectedAreas).toEqual([2])
+  })
+
+  it('waits until a clean is over, also while it is paused', async () => {
+    const { poll, properties, rooms } = await vacuumInMatter('MAP1:Kitchen')
+    properties.Robot_Room_List = 'MAP1:Hallway'
+    properties.DockedStatus = 0
+    for (const mode of [2, 0]) {
+      properties.Operating_Mode = mode
+      await poll()
+      expect(rooms()).toEqual(['1 Kitchen'])
+    }
+
+    properties.Operating_Mode = 3
+    await poll()
+    expect(rooms()).toEqual(['2 Hallway'])
+  })
+
+  it('keeps the rooms when the vacuum reports none for a while', async () => {
+    const { poll, properties, rooms } = await vacuumInMatter('MAP1:Kitchen')
+    for (const list of ['', 'MAP1', 'MAP1:']) {
+      properties.Robot_Room_List = list
+      await poll()
+      expect(rooms()).toEqual(['1 Kitchen'])
+    }
+  })
+
+  it('tries again at the next poll when matter does not run the accessory yet', async () => {
+    const { matter, poll, properties, rooms } = await vacuumInMatter('MAP1:Kitchen')
+    properties.Robot_Room_List = 'MAP1:Hallway'
+    matter.getAccessoryState.mockResolvedValueOnce(undefined)
+    await poll()
+    expect(rooms()).toEqual(['1 Kitchen'])
+
+    await poll()
+    expect(rooms()).toEqual(['2 Hallway'])
+  })
+
+  it('cleans the room that was selected, also when the order in the app changed', async () => {
+    const { handlers, poll, properties, vacuum } = await vacuumInMatter('MAP1:Kitchen:Hallway')
+    await handlers.serviceArea.selectAreas({
+      newAreas: [1],
+    })
+    properties.Robot_Room_List = 'MAP1:Study:Hallway:Kitchen'
+    await poll()
+    await handlers.rvcRunMode.changeToMode({ newMode: 1 })
+
+    expect(vacuum.clean_rooms).toHaveBeenCalledWith(['Kitchen'])
+  })
+
+  it('says so when the selected room is gone and the whole house is cleaned', async () => {
+    const { handlers, log, properties, vacuum } = await vacuumInMatter('MAP1:Kitchen:Hallway')
+    await handlers.serviceArea.selectAreas({
+      newAreas: [1],
+    })
+    properties.Robot_Room_List = 'MAP1:Hallway'
+    await handlers.rvcRunMode.changeToMode({ newMode: 1 })
+
+    expect(vacuum.clean_rooms).toHaveBeenCalledWith([])
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('no longer on this vacuum'))
   })
 })

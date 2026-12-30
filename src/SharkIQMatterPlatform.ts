@@ -1,12 +1,12 @@
 import type { API, Logger, PlatformAccessory, PlatformConfig } from 'homebridge'
 
-import type { SharkIqVacuum } from './sharkiq-js/sharkiq.js'
+import type { MatterSupportedArea, SharkIqVacuum } from './sharkiq-js/sharkiq.js'
 
 import { TIMEOUTS } from './constants.js'
 import { createPromiseRejectionHandler } from './errorHandling.js'
 import { SharkIQPlatform } from './platform.js'
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
-import { areaIdsToRoomNames, buildServiceAreaCluster, isKnownCleanMode, MATTER_CLEAN_MODES, matterOperationalError, matterPowerSourceState, OperatingModes, PAUSED_OPERATING_MODE, Properties } from './sharkiq-js/sharkiq.js'
+import { areaIdsToRoomNames, buildServiceAreaCluster, buildSupportedAreas, isKnownCleanMode, MATTER_CLEAN_MODES, matterOperationalError, matterPowerSourceState, OperatingModes, PAUSED_OPERATING_MODE, Properties } from './sharkiq-js/sharkiq.js'
 import { safeTimerMs } from './utils.js'
 
 /**
@@ -46,6 +46,13 @@ export class SharkIQMatterPlatform extends SharkIQPlatform {
    */
   private readonly matterPollTimers = new Map<string, ReturnType<typeof setInterval>>()
   private readonly matterRefreshers: Map<string, () => Promise<void>> = new Map()
+
+  /**
+   * The rooms given to Matter, per vacuum. `ids` also keeps the rooms that are
+   * gone, so that no other room gets their id. A vacuum without rooms at startup
+   * has no entry, as it has no ServiceArea cluster.
+   */
+  private readonly matterRooms = new Map<string, { ids: Map<string, number>, shown: number[] }>()
 
   protected override shutdownPolling(): void {
     super.shutdownPolling()
@@ -247,6 +254,14 @@ export class SharkIQMatterPlatform extends SharkIQPlatform {
         this.log.info(`Restoring cached Matter accessory for vacuum: ${vacuumDevice._name.toString()} (${vacuumDevice._dsn})`)
       }
 
+      const areas: MatterSupportedArea[] | undefined = matterAccessory.clusters?.serviceArea?.supportedAreas
+      if (areas) {
+        this.matterRooms.set(uuid, {
+          ids: new Map(areas.map(area => [area.areaInfo.locationInfo.locationName, area.areaId])),
+          shown: areas.map(area => area.areaId),
+        })
+      }
+
       activeMatterAccessories.push(matterAccessory)
       newVacuums.set(uuid, vacuumDevice)
     })
@@ -328,9 +343,17 @@ export class SharkIQMatterPlatform extends SharkIQPlatform {
     // and cleared once used so the next plain "start" is a whole-house clean
     // again rather than silently repeating the last room.
     let selectedAreaIds: number[] = []
+    const roomNames = (areaIds: number[]) => areaIdsToRoomNames(
+      areaIds,
+      vacuumDevice.get_room_list?.() ?? [],
+      this.matterRooms.get(uuid)?.ids ?? new Map(),
+    )
 
     const startCleaning = () => {
-      const rooms = areaIdsToRoomNames(selectedAreaIds, vacuumDevice.get_room_list?.() ?? [])
+      const rooms = roomNames(selectedAreaIds)
+      if (selectedAreaIds.length > 0 && rooms.length === 0) {
+        this.log.warn('The rooms selected in Matter are no longer on this vacuum\'s map - cleaning the whole house.')
+      }
       selectedAreaIds = []
       if (rooms.length > 0) {
         this.log.info(`Matter asked for a clean of: ${rooms.join(', ')}`)
@@ -371,8 +394,7 @@ export class SharkIQMatterPlatform extends SharkIQPlatform {
       },
       serviceArea: {
         selectAreas: async ({ newAreas }: { newAreas: number[] }) => {
-          const rooms = vacuumDevice.get_room_list?.() ?? []
-          const names = areaIdsToRoomNames(newAreas ?? [], rooms)
+          const names = roomNames(newAreas ?? [])
           if ((newAreas ?? []).length > 0 && names.length === 0) {
             // Every id was unrecognised, most likely a stale selection from a
             // renamed or reordered map. Say so rather than quietly cleaning
@@ -460,6 +482,7 @@ export class SharkIQMatterPlatform extends SharkIQPlatform {
           Properties.WATER_TANK_INSTALLED,
           Properties.WATER_TANK_EMPTY,
           Properties.MOP_PLATE_ATTACHED,
+          Properties.ROBOT_ROOM_LIST,
         ])
 
         const mode = vacuumDevice.operating_mode()
@@ -524,6 +547,12 @@ export class SharkIQMatterPlatform extends SharkIQPlatform {
           '| Mop plate attached:',
           vacuumDevice.mop_plate_attached() ?? 'not reported',
         )
+
+        // Matter says the rooms should not change while the vacuum is cleaning,
+        // so a change then waits for the first poll after it.
+        if (operationalState !== 1 && operationalState !== 2) {
+          await this._updateRooms(matterApi, uuid, vacuumDevice)
+        }
       } catch (error) {
         this.log.debug('Failed to update Matter vacuum state:', error)
       }
@@ -538,6 +567,36 @@ export class SharkIQMatterPlatform extends SharkIQPlatform {
     // torn-down Matter server and held the process open.
     void updateMatterState()
     this.matterPollTimers.set(uuid, setInterval(() => void updateMatterState(), dockedUpdateInterval))
+  }
+
+  /**
+   * Give Matter the rooms again when they changed in the SharkClean app (#115).
+   */
+  private async _updateRooms(matterApi: any, uuid: string, vacuumDevice: SharkIqVacuum): Promise<void> {
+    const given = this.matterRooms.get(uuid)
+    if (!given) {
+      return
+    }
+    const supportedAreas = buildSupportedAreas(vacuumDevice.get_room_list(), given.ids)
+    const shown = supportedAreas.map(area => area.areaId)
+    // An empty list can also be a map that is being made again, so the rooms stay
+    if (shown.length === 0 || (shown.length === given.shown.length && shown.every(id => given.shown.includes(id)))) {
+      return
+    }
+
+    // Without a state the accessory is not running yet, and the next poll tries again
+    const state = await matterApi.getAccessoryState?.(uuid, 'serviceArea')
+    if (!state) {
+      return
+    }
+    // ⚠️ matter.js accepts a selected area that is no longer in the list, and
+    // leaves it to the device to take it out. Both go in one write.
+    await matterApi.updateAccessoryState(uuid, 'serviceArea', {
+      supportedAreas,
+      selectedAreas: (state.selectedAreas ?? []).filter((id: number) => shown.includes(id)),
+    })
+    given.shown = shown
+    this.log.info(`${vacuumDevice._name}: the rooms changed, Matter now has: ${supportedAreas.map(area => area.areaInfo.locationInfo.locationName).join(', ')}`)
   }
 
   /**

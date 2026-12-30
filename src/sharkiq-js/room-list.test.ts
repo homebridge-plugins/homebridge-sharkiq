@@ -191,38 +191,59 @@ describe('buildSupportedAreas', () => {
   it('produces nothing for a vacuum with no rooms', () => {
     expect(buildSupportedAreas([])).toEqual([])
   })
+
+  it('keeps the id of a room, and never gives the id of a room that is gone to another', () => {
+    const ids = new Map<string, number>()
+    const idsOf = (rooms: string[]) => buildSupportedAreas(rooms, ids)
+      .map(area => `${area.areaId} ${area.areaInfo.locationInfo.locationName}`)
+
+    expect(idsOf(['Kitchen', 'Hallway'])).toEqual(['1 Kitchen', '2 Hallway'])
+    expect(idsOf(['Study', 'Hallway'])).toEqual(['3 Study', '2 Hallway'])
+    expect(idsOf(['Kitchen', 'Lounge'])).toEqual(['1 Kitchen', '4 Lounge'])
+  })
+
+  it('leaves out an empty or repeated name, which matter.js refuses the whole list for', () => {
+    const names = buildSupportedAreas(['Kitchen', '', 'Kitchen', 'Hallway']).map(a => a.areaInfo.locationInfo.locationName)
+    expect(names).toEqual(['Kitchen', 'Hallway'])
+  })
 })
+
+const HIS_IDS = new Map(HIS_ROOMS.map((room, index) => [room, index + 1]))
 
 describe('areaIdsToRoomNames', () => {
   it('maps a selection back to the names the vacuum expects', () => {
-    expect(areaIdsToRoomNames([1, 4], HIS_ROOMS)).toEqual(['Kitchen', 'Hallway'])
+    expect(areaIdsToRoomNames([1, 4], HIS_ROOMS, HIS_IDS)).toEqual(['Kitchen', 'Hallway'])
   })
 
   it('round trips through buildSupportedAreas', () => {
     const areas = buildSupportedAreas(HIS_ROOMS)
     const ids = areas.map(a => a.areaId)
-    expect(areaIdsToRoomNames(ids, HIS_ROOMS)).toEqual(HIS_ROOMS)
+    expect(areaIdsToRoomNames(ids, HIS_ROOMS, HIS_IDS)).toEqual(HIS_ROOMS)
   })
 
   it('keeps the order the controller asked for, not the map order', () => {
-    expect(areaIdsToRoomNames([4, 1], HIS_ROOMS)).toEqual(['Hallway', 'Kitchen'])
+    expect(areaIdsToRoomNames([4, 1], HIS_ROOMS, HIS_IDS)).toEqual(['Hallway', 'Kitchen'])
   })
 
   it('drops ids that are not on the map rather than throwing', () => {
     // a stale selection after a map was renamed should still clean what it can
-    expect(areaIdsToRoomNames([1, 99], HIS_ROOMS)).toEqual(['Kitchen'])
+    expect(areaIdsToRoomNames([1, 99], HIS_ROOMS, HIS_IDS)).toEqual(['Kitchen'])
   })
 
   it('returns nothing for an all-stale selection, which callers treat as whole-house', () => {
-    expect(areaIdsToRoomNames([98, 99], HIS_ROOMS)).toEqual([])
+    expect(areaIdsToRoomNames([98, 99], HIS_ROOMS, HIS_IDS)).toEqual([])
   })
 
   it('ignores id 0 and negatives', () => {
-    expect(areaIdsToRoomNames([0, -1, 2], HIS_ROOMS)).toEqual(['Dining Room'])
+    expect(areaIdsToRoomNames([0, -1, 2], HIS_ROOMS, HIS_IDS)).toEqual(['Dining Room'])
+  })
+
+  it('drops a room that the vacuum no longer has', () => {
+    expect(areaIdsToRoomNames([1, 4], ['Hallway'], HIS_IDS)).toEqual(['Hallway'])
   })
 
   it('handles an empty selection', () => {
-    expect(areaIdsToRoomNames([], HIS_ROOMS)).toEqual([])
+    expect(areaIdsToRoomNames([], HIS_ROOMS, HIS_IDS)).toEqual([])
   })
 })
 
