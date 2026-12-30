@@ -52,6 +52,8 @@ let cloud: Record<'aylaLogin' | 'ayla' | 'auth0' | 'newApi', number | 'down'>
 /** The vacuums on the account, by DSN, and whether each can be read */
 let aylaVacuums: Record<string, boolean>
 let newApiVacuums: Record<string, boolean>
+/** What a vacuum reports to the newer API, next to its operating mode */
+let newApiState: Record<string, unknown>
 let requests: string[]
 
 const idToken = `x.${Buffer.from(JSON.stringify({ sub: 'auth0|user' })).toString('base64url')}.x`
@@ -124,7 +126,7 @@ async function answer(url: string): Promise<Response> {
       return newApiVacuums[last]
         ? reply({
             registry: { Battery_Serial_Num: `${last}-x`, Product_Name: last },
-            telemetry: { Operating_Mode: 3 },
+            telemetry: { Operating_Mode: 3, ...newApiState },
           })
         : reply({ error: 'x' }, 500)
   }
@@ -199,6 +201,7 @@ beforeEach(() => {
   }
   aylaVacuums = { AA: true, BB: true }
   newApiVacuums = {}
+  newApiState = {}
   saved.ayla = login(1000 * HOUR)
   saved.auth0 = login(1000 * HOUR)
 })
@@ -695,4 +698,21 @@ it('does not try again after a problem that is not about the cloud', async () =>
 
   expect(searches()).toBe(1)
   expect(told('error', 'Could not set up the vacuums')).toBe(1)
+})
+
+describe('a vacuum that both APIs have', () => {
+  it('starts in matter with the rooms of the newer one (#115)', async () => {
+    aylaVacuums = { AA: true }
+    newApiVacuums = { AA: true }
+    newApiState = { Robot_Room_List: 'MAP1:Kitchen' }
+    const { added, api, start } = homebridge({}, SharkIQMatterPlatform)
+    api.matter.registerPlatformAccessories.mockImplementation((...args: any[]) => {
+      // As it is at this moment, since the first poll can still change it
+      added.push(...structuredClone(args.at(-1).map(({ clusters }: any) => clusters)))
+    })
+    await start()
+
+    expect(added[0].serviceArea?.supportedAreas[0].areaInfo.locationInfo.locationName).toBe('Kitchen')
+    expect(told('warn', 'Restart Homebridge')).toBe(0)
+  })
 })

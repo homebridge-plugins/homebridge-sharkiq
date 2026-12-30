@@ -107,7 +107,11 @@ describe('login', () => {
   it('leaves the Ayla list alone when it does have vacuums', async () => {
     // The fallback must not double up an account that works today
     aylaDevices.current = [
-      { _dsn: 'AYLA1', roomCleanOptions: {} },
+      {
+        _dsn: 'AYLA1',
+        roomCleanOptions: {},
+        _apply_skegox_state: vi.fn(),
+      },
     ]
     skegoxDevices.current = [
       {
@@ -139,7 +143,11 @@ describe('login', () => {
 
     beforeEach(() => {
       aylaDevices.current = [
-        { _dsn: 'ayla1', roomCleanOptions: {} },
+        {
+          _dsn: 'ayla1',
+          roomCleanOptions: {},
+          _apply_skegox_state: vi.fn(),
+        },
       ]
       skegoxDevices.current = [
         { ...newVacuum, dsn: 'AYLA1', deviceId: 'SND1' },

@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file. This projec
 - chore(github): let Dependabot check for updates once a month, with small updates together
 - fix(matter): show new and renamed rooms without a restart
 - fix(matter): ask for a restart when a vacuum gets its first rooms while homebridge runs
+- fix(matter): start with the rooms of the newer api when a vacuum is on both
 
 ## v1.6.12 (2026-12-29)
 

@@ -258,6 +258,9 @@ export class SharkIQPlatform implements DynamicPlatformPlugin {
         devices.forEach((device) => {
           device.skegox = skegox
         })
+        // Matter gets the first rooms from what is known at the start, and for a
+        // newer vacuum the older API can have old rooms, or none (#115)
+        await Promise.all(devices.map(device => device._apply_skegox_state()))
         this.log.info(`Connected to the new SharkNinja API (${mapped} vacuum(s) linked) - commands will be sent there first.`)
         return skegox
       }
