@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Helps a user to log in at SharkClean. The plugin's own server.ts makes the address and stores the login. */
-import { copyText, getHost, readConfig, request, showError, withSpinner } from '@bwp91/plugin-ui-kit'
+import { ButtonRow, copyText, FormField, getHost, readConfig, request, showError, StateBadge, UiCard, withSpinner } from '@bwp91/plugin-ui-kit'
 import { onMounted, ref } from 'vue'
 
 const status = ref<{ loggedIn: boolean, message: string }>()
@@ -58,47 +58,40 @@ onMounted(refreshStatus)
 </script>
 
 <template>
-  <div class="card mb-3">
-    <div class="card-body">
-      <h5 class="card-title mb-2">
-        OAuth Assistant
-      </h5>
-      <p class="mb-2">
-        Use this helper to log in without browser automation.
-      </p>
-      <p class="mb-3">
-        <strong class="me-1 mr-1">Status:</strong>
-        <span class="badge" :class="status ? status.loggedIn ? 'bg-success badge-success' : 'bg-danger badge-danger' : 'bg-secondary badge-secondary'">{{ status?.message ?? 'Checking...' }}</span>
-      </p>
-      <ol>
-        <li>Click Generate Login URL and open it in your browser.</li>
-        <li>Sign in to SharkClean and copy the final callback URL (or just the code value).</li>
-        <li>Paste it below and click Exchange Code.</li>
-      </ol>
-      <div class="mb-3">
-        <button type="button" class="btn btn-primary" @click="makeUrl">
-          Generate Login URL
+  <UiCard title="Log In to SharkClean" text="Use this helper to log in without browser automation.">
+    <template #aside>
+      <StateBadge :kind="status ? status.loggedIn ? 'good' : 'bad' : 'plain'">
+        {{ status?.message ?? 'Checking…' }}
+      </StateBadge>
+    </template>
+    <ol class="uk-steps mb-3">
+      <li>Press <strong>Generate Login URL</strong> and open it in your browser.</li>
+      <li>Sign in to SharkClean and copy the final callback URL (or just the code value).</li>
+      <li>Paste it below and press <strong>Exchange Code</strong>.</li>
+    </ol>
+    <ButtonRow>
+      <button type="button" class="btn btn-primary" @click="makeUrl">
+        Generate Login URL
+      </button>
+      <button type="button" class="btn btn-elegant" @click="withSpinner(refreshStatus)">
+        Refresh Status
+      </button>
+    </ButtonRow>
+    <FormField v-if="loginUrl" v-slot="{ id }" label="OAuth Login URL">
+      <div class="input-group">
+        <input :id="id" type="text" class="form-control" readonly :value="loginUrl">
+        <button class="btn btn-elegant" type="button" @click="copyUrl">
+          Copy
         </button>
-        <button type="button" class="btn btn-outline-secondary" @click="withSpinner(refreshStatus)">
-          Refresh Status
-        </button>
       </div>
-      <div v-if="loginUrl" class="mb-3">
-        <label for="login-url">OAuth Login URL</label>
-        <div class="input-group">
-          <input id="login-url" type="text" class="form-control" readonly :value="loginUrl">
-          <button class="btn btn-outline-secondary m-0" type="button" @click="copyUrl">
-            Copy
-          </button>
-        </div>
-      </div>
-      <div class="mb-3">
-        <label for="login-answer">Callback URL or OAuth Code</label>
-        <textarea id="login-answer" v-model="answer" class="form-control" rows="2" placeholder="com.sharkninja.shark://...callback?code=...&state=..." />
-      </div>
-      <button type="button" class="btn btn-elegant" @click="exchangeCode">
+    </FormField>
+    <FormField v-slot="{ id }" label="Callback URL or OAuth Code">
+      <textarea :id="id" v-model="answer" class="form-control" rows="2" placeholder="com.sharkninja.shark://...callback?code=...&state=..." />
+    </FormField>
+    <ButtonRow>
+      <button type="button" class="btn btn-primary" @click="exchangeCode">
         Exchange Code
       </button>
-    </div>
-  </div>
+    </ButtonRow>
+  </UiCard>
 </template>

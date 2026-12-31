@@ -1,4 +1,4 @@
-import { basicFields, definePluginUi, devicesTab, settingsTab, supportTab } from '@bwp91/plugin-ui-kit'
+import { basicFields, definePluginUi, devicesTab, EXTERNAL_NOTE, settingsTab, supportTab } from '@bwp91/plugin-ui-kit'
 
 import logo from '../branding/Homebridge_x_SharkIQ.svg'
 import Intro from './Intro.vue'
@@ -14,7 +14,7 @@ export default definePluginUi({
   tabs: [
     // The login helper is above the settings form
     settingsTab({ component: LoginHelper, keep: true }),
-    devicesTab({ fields: basicFields, note: 'External Accessories Will Not Display Here.' }),
+    devicesTab({ fields: basicFields, note: EXTERNAL_NOTE }),
     supportTab(),
   ],
 })

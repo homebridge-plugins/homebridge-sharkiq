@@ -49,7 +49,7 @@ describe('the settings page', () => {
     expect(text()).toContain('Serial NumberDSN1')
     expect(text()).toContain('ModelRV1000')
     expect(text()).toContain('Firmware Version1.6.12')
-    expect(text()).toContain('External Accessories Will Not Display Here.')
+    expect(text()).toContain('Devices that you add to the Home app one by one (external accessories) are not listed here.')
   })
 })
 
@@ -61,16 +61,16 @@ describe('the login helper', () => {
   }
 
   it('is above the settings form, and says if the user is logged in', async () => {
-    const { host, text } = await openLogin()
+    const { host, page } = await openLogin()
     expect(host.isFormShown).toBe(true)
-    expect(text()).toMatch(/Status:\s*Not logged in/)
+    expect(page.find('.badge').text()).toBe('Not logged in')
   })
 
   it('makes an address for the region that was just chosen in the form', async () => {
-    const { click, host, page } = await openLogin()
+    const { box, click, host } = await openLogin()
     host.typeInForm(config => config.europe = false)
     await click('Generate Login URL')
-    expect(page.find<HTMLInputElement>('#login-url').element.value).toBe('https://login.example.com/?region=us')
+    expect(box('OAuth Login URL').element.value).toBe('https://login.example.com/?region=us')
   })
 
   it('sends the answer of the user, and asks for the new status', async () => {
@@ -79,7 +79,7 @@ describe('the login helper', () => {
       isLoggedIn = true
       return { success: true }
     })
-    const { click, host, page, text } = await openLogin({
+    const { click, host, page } = await openLogin({
       requests: {
         ...sample.requests,
         '/exchangeOAuthCode': exchange,
@@ -96,18 +96,18 @@ describe('the login helper', () => {
     await page.find('textarea').setValue('  com.sharkninja.shark://x?code=1  ')
     await click('Exchange Code')
     expect(exchange).toHaveBeenCalledWith({ callbackOrCode: 'com.sharkninja.shark://x?code=1', europe: true })
-    expect(text()).toMatch(/Status:\s*Logged in/)
+    expect(page.find('.badge').text()).toBe('Logged in')
     expect(page.find('textarea').element.value).toBe('')
   })
 
   it('keeps the address and the answer when the user looks at another tab', async () => {
-    const { click, page } = await openLogin()
+    const { box, click, page } = await openLogin()
     await click('Generate Login URL')
     await page.find('textarea').setValue('half')
     await click('Support')
     await click('Settings')
     expect(page.find('textarea').element.value).toBe('half')
-    expect(page.find('#login-url').exists()).toBe(true)
+    expect(box('OAuth Login URL').element.value).toContain('login.example.com')
   })
 
   it('tells the user when the login fails', async () => {
