@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file. This projec
 ### Changed
 
 - docs: remove the dark corners around the app icon in the logo
+- fix(schema): show the logo above the settings form
 
 ## v1.6.12 (2026-12-29)
 
