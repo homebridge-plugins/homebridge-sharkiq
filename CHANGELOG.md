@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file. This project uses [Semantic Versioning](https://semver.org/)
 
+## v1.6.13 (Pending Release)
+
+### Changed
+
+- docs: remove the dark corners around the app icon in the logo
+
 ## v1.6.12 (2026-12-29)
 
 ### Changed
