@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file. This projec
 - fix(matter): show the room names from the app for vacuums that only report ids
 - chore: log what the vacuum reports about its map when its rooms have no names
 - feat(ui): use the shared settings page of the homebridge plugins
+- chore: remove ts-node, nodemon and typedoc, which nothing uses
 
 ## v1.6.12 (2026-12-29)
 
