@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file. This projec
 
 - docs: remove the dark corners around the app icon in the logo
 - fix(schema): show the logo above the settings form
+- chore(github): let Dependabot check for updates once a month, with small updates together
 
 ## v1.6.12 (2026-12-29)
 
