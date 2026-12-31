@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file. This projec
 - chore: log what the vacuum reports about its map when its rooms have no names
 - feat(ui): use the shared settings page of the homebridge plugins
 - chore: remove ts-node, nodemon and typedoc, which nothing uses
+- ci: use the same release workflow as the other plugins
 
 ## v1.6.12 (2026-12-29)
 
