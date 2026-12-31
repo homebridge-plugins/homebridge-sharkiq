@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file. This project uses [Semantic Versioning](https://semver.org/)
 
-## v1.6.13 (Pending Release)
+## v1.7.0 (Pending Release)
 
 ### Changed
 
@@ -14,6 +14,7 @@ All notable changes to this project will be documented in this file. This projec
 - fix(matter): start with the rooms of the newer api when a vacuum is on both
 - fix(matter): show the room names from the app for vacuums that only report ids
 - chore: log what the vacuum reports about its map when its rooms have no names
+- feat(ui): use the shared settings page of the homebridge plugins
 
 ## v1.6.12 (2026-12-29)
 
